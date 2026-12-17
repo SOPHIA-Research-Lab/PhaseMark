@@ -21,7 +21,7 @@ Additionally, a set of **test holograms** is included to benchmark performance a
 
 ---
 
-## Nucleo I – Residual Background Phase Variance  
+## Module I – Residual Background Phase Variance  
 
 Focuses on phase flatness in object-free regions of reconstructed phase images. Requires segmentation to isolate background regions.  
 
@@ -37,7 +37,7 @@ Focuses on phase flatness in object-free regions of reconstructed phase images. 
 
 ---
 
-##  Nucleo II – Global Phase Distortion Metrics  
+##  Module II – Global Phase Distortion Metrics  
 
 For samples without large empty regions. Evaluates distortions across the entire phase map.  
 
@@ -55,7 +55,7 @@ For samples without large empty regions. Evaluates distortions across the entire
 
 ---
 
-##  Nucleo III – Ground-Truth Comparisons  
+##  Module III – Ground-Truth Comparisons  
 
 Provides benchmark holograms and reference-based evaluation.  
 
@@ -66,7 +66,7 @@ Provides benchmark holograms and reference-based evaluation.
 
 ---
 
-##  Nucleo IV – Computational Complexity  
+##  Module IV – Computational Complexity  
 
 Estimates computational cost of each algorithm:  
 - Operation counts  
@@ -339,14 +339,4 @@ This module evaluates the **computational complexity** of phase-compensation alg
 ### Help
 
 **Help → View Help** (F1) explains every metric, how to read it, and the keyboard shortcuts.
-
-## References
-
-[1] Lloret T, Navarro-Fuster V, Ramírez MG, Morales-Vidal M, Beléndez A, Pascual I. Aberration-Based Quality Metrics in Holographic Lenses. *Polymers* 2020;12:993. https://doi.org/10.3390/POLYM12040993<br>
-[2] Godden TM, Muñiz A, Claverley JD, Yacoot A, Humphry MJ, Seaberg MD, et al. Phase calibration target for quantitative phase imaging with ptychography. *Optics Express* 2016;24:7679–92. https://doi.org/10.1364/OE.24.007679<br>
-[3] Yang J, Li F, Du J, et al. Automatic aberration compensation for digital holographic microscopy based on bicubic downsampling and improved minimization of global phase gradients. *Optics Express* 2023;31:36188–201. https://doi.org/10.1364/OE.496840<br>
-[4] Castaneda R, Trujillo C, Doblas A. Video-rate quantitative phase imaging using a digital holographic microscope and a generative adversarial network. *Sensors* 2021;21:8021. https://doi.org/10.3390/S21238021<br>
-[5] Bansal R, Raj G, Choudhury T. Blur image detection using Laplacian operator and Open-CV. *Proceedings of the 5th International Conference on System Modeling and Advancement in Research Trends, SMART* 2017:63–7. https://doi.org/10.1109/SYSMART.2016.7894491<br>
-[6] Eskicioglu AM, Fisher PS. Image Quality Measures and Their Performance. *IEEE Transactions on Communications* 1995;43:2959–65. https://doi.org/10.1109/26.477498
-
 
