@@ -21,7 +21,7 @@ Additionally, a set of **test holograms** is included to benchmark performance a
 
 ---
 
-## Nucleo I – Residual Background Phase Variance  
+## Module I – Residual Background Phase Variance  
 
 Focuses on phase flatness in object-free regions of reconstructed phase images. Requires segmentation to isolate background regions.  
 
@@ -37,7 +37,7 @@ Focuses on phase flatness in object-free regions of reconstructed phase images. 
 
 ---
 
-##  Nucleo II – Global Phase Distortion Metrics  
+##  Module II – Global Phase Distortion Metrics  
 
 For samples without large empty regions. Evaluates distortions across the entire phase map.  
 
@@ -55,7 +55,7 @@ For samples without large empty regions. Evaluates distortions across the entire
 
 ---
 
-##  Nucleo III – Ground-Truth Comparisons  
+##  Module III – Ground-Truth Comparisons  
 
 Provides benchmark holograms and reference-based evaluation.  
 
@@ -66,7 +66,7 @@ Provides benchmark holograms and reference-based evaluation.
 
 ---
 
-##  Nucleo IV – Computational Complexity  
+##  Module IV – Computational Complexity  
 
 Estimates computational cost of each algorithm:  
 - Operation counts  
@@ -81,41 +81,39 @@ Bundled samples are available from the **Samples** menu:
 ```
 Samples
 ├── Holograms
-│   ├── Telecentric
-│   └── Non-telecentric
+└── Reconstruction Samples
+```
+
+## Samples  
+
+Bundled samples are available from the **Samples** menu:
+
+```
+Samples
+├── Holograms
 └── Reconstruction Samples
 ```
 
 ### Holograms
 
-The repository includes a diverse set of test holograms to ensure robust evaluation, available from **Samples → Holograms**. They are **holograms, not phase maps**: they are meant to be reconstructed and compensated with the algorithm under test, and the resulting phase map is then evaluated in PhaseMark.  
-Included sample holograms correspond to calibration patterns (USAF and Star Target) and biological samples. File name for each hologram indicates the parameters used to record it:
+**Samples → Holograms** opens the test holograms included in the repository. They are **holograms, not phase maps**: they are meant to be reconstructed and compensated with the algorithm under test, and the resulting phase map is then evaluated in PhaseMark. The included holograms correspond to three biological samples. Each file name gives the parameters used to record it:
 
-**Telecentric/T_Usaf_20x_632_3.75.bmp** — USAF pattern, 20x objective, 632 nm wavelength, 3.75 µm pixel size.<br>
-**Telecentric/T_Star_10x_632_3.75.bmp** — Star Target pattern, 10x objective, 632 nm wavelength, 3.75 µm pixel size.<br>
-**Telecentric/T_Probiotics_20x_632_3.75.bmp** — Biological sample (probiotics), 20x objective, 632 nm wavelength, 3.75 µm pixel size.<br>
-**No Telecentric/N_Star_20x_532_5.86_-4cm.tiff** — Star Target pattern, 20x objective, 532 nm wavelength, 5.86 µm pixel size, -4 cm defocus.<br>
-**No Telecentric/NredBlood_40x_632_4.65_30mm.tiff** — Biological sample (red blood cells), 40x objective, 632 nm wavelength, 4.65 µm pixel size, 30 mm defocus.<br>
+**cheek_40x_632_4.75.bmp** — Cheek cells, 40x objective, 632 nm wavelength, 4.75 µm pixel size.<br>
+**Drosophila_40x_632_5.33.tif** — Drosophila, 40x objective, 632 nm wavelength, 5.33 µm pixel size.<br>
+**Glibocut_40x_532_3.45.jpg** — Glioblastoma cells, 40x objective, 532 nm wavelength, 3.45 µm pixel size.<br>
 
-Naming convention: [Prefix]_[Sample]_[Objective]_[Wavelength in nm]_[Pixel size in µm]_[Additional parameters].[extension]
+Naming convention: [Sample]_[Objective]_[Wavelength in nm]_[Pixel size in µm].[extension]
 
-Where:
-
-**Prefix:** indicates the hologram type (T = Telecentric configuration, N = No telecentric configuration)<br>
-**Sample:** type of object recorded (Usaf, Star, Probiotics, etc.)<br>
-**Objective:** microscope objective magnification used (10x, 20x, 40x)<br>
-**Wavelength**: in nanometers (532, 632)<br>
-**Pixel size:** in micrometers<br>
-Additional parameters (optional): such as defocus distance (-4cm).<br>
 
 ### Reconstruction Samples
 
-**Samples → Reconstruction Samples** opens **compensated phase maps**, ready to be measured with every module. The file name gives the object and the compensation method, so two methods applied to the same object can be compared directly:
+**Samples → Reconstruction Samples** opens **compensated phase maps** (`.mat`), ready to be measured with every module. Each of the three holograms was reconstructed and compensated with six methods: **DRT, PCA, PVM, Qpimage, SHPC and Vortex**. The file name follows the pattern `[sample]_[method].mat` (for example `drosophila_PCA.mat`), so the methods applied to the same object can be compared directly:
 
-**Drosophila_PCA.bmp** / **Drosophila_VortexLeg.bmp** — Drosophila, compensated with PCA and with VortexLeg.<br>
-**starTarget_PCA.bmp** / **starTarget_VortexLeg.bmp** — Star Target, compensated with PCA and with VortexLeg.<br>
+**cheek_[method].mat** — Cheek cells, compensated with each of the six methods.<br>
+**drosophila_[method].mat** — Drosophila, compensated with each of the six methods.<br>
+**glioblastoma_[method].mat** — Glioblastoma cells, compensated with each of the six methods.<br>
 
-The submenu lists every file in `My_app/Samples compensated phase/`, so a phase map added to that folder appears in it automatically.
+Both submenus list every file in their folder (`My_app/Samples Hologram/` and `My_app/Samples compensated phase/`), so a file added to either folder appears in the menu automatically.
 
 ---
 ## Repository structure
@@ -339,14 +337,4 @@ This module evaluates the **computational complexity** of phase-compensation alg
 ### Help
 
 **Help → View Help** (F1) explains every metric, how to read it, and the keyboard shortcuts.
-
-## References
-
-[1] Lloret T, Navarro-Fuster V, Ramírez MG, Morales-Vidal M, Beléndez A, Pascual I. Aberration-Based Quality Metrics in Holographic Lenses. *Polymers* 2020;12:993. https://doi.org/10.3390/POLYM12040993<br>
-[2] Godden TM, Muñiz A, Claverley JD, Yacoot A, Humphry MJ, Seaberg MD, et al. Phase calibration target for quantitative phase imaging with ptychography. *Optics Express* 2016;24:7679–92. https://doi.org/10.1364/OE.24.007679<br>
-[3] Yang J, Li F, Du J, et al. Automatic aberration compensation for digital holographic microscopy based on bicubic downsampling and improved minimization of global phase gradients. *Optics Express* 2023;31:36188–201. https://doi.org/10.1364/OE.496840<br>
-[4] Castaneda R, Trujillo C, Doblas A. Video-rate quantitative phase imaging using a digital holographic microscope and a generative adversarial network. *Sensors* 2021;21:8021. https://doi.org/10.3390/S21238021<br>
-[5] Bansal R, Raj G, Choudhury T. Blur image detection using Laplacian operator and Open-CV. *Proceedings of the 5th International Conference on System Modeling and Advancement in Research Trends, SMART* 2017:63–7. https://doi.org/10.1109/SYSMART.2016.7894491<br>
-[6] Eskicioglu AM, Fisher PS. Image Quality Measures and Their Performance. *IEEE Transactions on Communications* 1995;43:2959–65. https://doi.org/10.1109/26.477498
-
 
