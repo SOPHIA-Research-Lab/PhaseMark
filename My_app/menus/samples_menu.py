@@ -34,9 +34,9 @@ def find_sample_file(subfolder, filename, folder=HOLOGRAM_DIR):
     return samplePath
 
 
-def _phase_map_files():
-    """The compensated phase maps shipped in PHASE_MAP_DIR, sorted by name."""
-    folder = os.path.join(_samples_root(), PHASE_MAP_DIR)
+def _phase_map_files(folderName=PHASE_MAP_DIR):
+    """The sample files shipped in folderName, sorted by name."""
+    folder = os.path.join(_samples_root(), folderName)
     if not os.path.isdir(folder):
         return []
     return sorted((name for name in os.listdir(folder)
@@ -48,24 +48,15 @@ def create(parent_frame, notebook=None):
     """Build the Samples menu: Holograms (by setup) and Reconstruction Samples (compensated phase maps)."""
     samplesMenu = wx.Menu()
     hologramsSubmenu = wx.Menu()
-
-    telecentricSubmenu = wx.Menu()
-    nonTelecentricSubmenu = wx.Menu()
-
-    parent_frame.usaf_150nm_img_id = wx.NewIdRef()
-    parent_frame.star_150nm_img_id = wx.NewIdRef()
-    parent_frame.Nstar_mat_id = wx.NewIdRef()
-    parent_frame.NsredBlood_mat_id = wx.NewIdRef()
-    parent_frame.probiotics_mat_id = wx.NewIdRef()
-
-    telecentricSubmenu.Append(parent_frame.usaf_150nm_img_id, "USAF (.bmp)")
-    telecentricSubmenu.Append(parent_frame.star_150nm_img_id, "Star (.bmp)")
-    telecentricSubmenu.Append(parent_frame.probiotics_mat_id, "Probiotics (.bmp)")
-    nonTelecentricSubmenu.Append(parent_frame.Nstar_mat_id, "No telecentric Star (.tiff)")
-    nonTelecentricSubmenu.Append(parent_frame.NsredBlood_mat_id, "Red blood cells (.tiff)")
-
-    hologramsSubmenu.AppendSubMenu(telecentricSubmenu, "Telecentric")
-    hologramsSubmenu.AppendSubMenu(nonTelecentricSubmenu, "Non-telecentric")
+    hologramFiles = _phase_map_files(HOLOGRAM_DIR)
+    for fileName in hologramFiles:
+        item = hologramsSubmenu.Append(wx.ID_ANY, fileName)
+        parent_frame.Bind(wx.EVT_MENU,
+                          lambda evt, name=fileName: load_sample(
+                              parent_frame, notebook, "", name),
+                          item)
+    if not hologramFiles:
+        hologramsSubmenu.Append(wx.ID_ANY, "(no files in %s)" % HOLOGRAM_DIR).Enable(False)
     samplesMenu.AppendSubMenu(hologramsSubmenu, "Holograms")
 
     # Read from the folder, so a phase map dropped into it is listed without
@@ -81,27 +72,6 @@ def create(parent_frame, notebook=None):
     if not phaseMapFiles:
         phaseMapSubmenu.Append(wx.ID_ANY, "(no files in %s)" % PHASE_MAP_DIR).Enable(False)
     samplesMenu.AppendSubMenu(phaseMapSubmenu, "Reconstruction Samples")
-
-    parent_frame.Bind(wx.EVT_MENU,
-                      lambda evt: load_sample(parent_frame, notebook, "Telecentric",
-                                              "T_Usaf_20x_632_3.75.bmp"),
-                      id=parent_frame.usaf_150nm_img_id)
-    parent_frame.Bind(wx.EVT_MENU,
-                      lambda evt: load_sample(parent_frame, notebook, "Telecentric",
-                                              "T_Star_10x_632_3.75.bmp"),
-                      id=parent_frame.star_150nm_img_id)
-    parent_frame.Bind(wx.EVT_MENU,
-                      lambda evt: load_sample(parent_frame, notebook, "No Telecentric",
-                                              "N_Star_20x_532_5.86_-4cm.tiff"),
-                      id=parent_frame.Nstar_mat_id)
-    parent_frame.Bind(wx.EVT_MENU,
-                      lambda evt: load_sample(parent_frame, notebook, "No Telecentric",
-                                              "NredBlood_40x_632_4.65_30mm.tiff"),
-                      id=parent_frame.NsredBlood_mat_id)
-    parent_frame.Bind(wx.EVT_MENU,
-                      lambda evt: load_sample(parent_frame, notebook, "Telecentric",
-                                              "T_Probiotics_20x_632_3.75.bmp"),
-                      id=parent_frame.probiotics_mat_id)
     return samplesMenu
 
 

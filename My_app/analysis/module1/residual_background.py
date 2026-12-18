@@ -43,53 +43,72 @@ def pv_background(img: np.ndarray, mask: Optional[np.ndarray] = None):
     return float(np.max(backgroundValues) - np.min(backgroundValues))
 
 
-def _fwhm_from_values(values: np.ndarray, bins: int = 100) -> float:
-    """Full width at half maximum of the histogram, interpolated linearly."""
-    finiteValues = np.asarray(values).ravel()
-    finiteValues = finiteValues[~np.isnan(finiteValues)]
+#: Fraction of a Gaussian inside its full width at half maximum: the FWHM of
+#: a normal distribution spans its central 76.1 %, from P11.95 to P88.05.
+_FWHM_FRACTION = 0.7610
+
+
+def _recentre(values: np.ndarray) -> np.ndarray:
+    """Wrapped phase re-centred on its circular mean, wrapped again.
+
+    Phase is an angle: -pi and +pi are the same value. A background sitting
+    near the seam is split between both ends of [-pi, pi], and its width
+    would be read across the whole interval. Subtracting the circular mean
+    puts the seam opposite the bulk of the values, and the piston drops out
+    with it, so two backgrounds that differ only in offset read the same."""
+    circularMean = np.angle(np.mean(np.exp(1j * values)))
+    return np.angle(np.exp(1j * (values - circularMean)))
+
+
+def _interpolated_percentiles(values: np.ndarray, fractions) -> np.ndarray:
+    """Percentiles with each distinct value spread over its own cell.
+
+    An 8-bit phase map holds at most 256 values, one gray level (2*pi/255)
+    apart, and a plain percentile can only land on one of them: two images
+    then tie on exactly the same width. Treating each level as uniform over
+    the cell between its neighbours gives a continuous answer. On float data,
+    where every value is distinct, it reduces to the ordinary percentile."""
+    levels, counts = np.unique(values, return_counts=True)
+    if levels.size < 2:
+        return np.zeros(len(fractions))
+    gaps = np.diff(levels)
+    edges = np.concatenate([[levels[0] - gaps[0] / 2.0],
+                            (levels[:-1] + levels[1:]) / 2.0,
+                            [levels[-1] + gaps[-1] / 2.0]])
+    cumulative = np.concatenate([[0.0], np.cumsum(counts)]) / counts.sum()
+    return np.interp(fractions, cumulative, edges)
+
+
+def _fwhm_from_values(values: np.ndarray, wrapped: bool = True) -> float:
+    """FWHM of the phase distribution, as the width of its central 76.1 %.
+
+    For a Gaussian background this IS the full width at half maximum
+    (2.355 sigma). Read from the percentiles instead of from the height of a
+    histogram peak, it counts every pixel: wings, residual curvature and
+    wrapping widen it, where the peak-height reading looked only at the
+    tallest mode and could come out narrower for the worse of two images. It
+    does not depend on histogram bins, on the piston, or on a few outliers,
+    and it is always defined.
+
+    `wrapped` says whether the values are wrapped phase, which is re-centred
+    on its circular mean first; unwrapped phase is used as it stands."""
+    finiteValues = np.asarray(values, dtype=np.float64).ravel()
+    finiteValues = finiteValues[np.isfinite(finiteValues)]
     if finiteValues.size < 5:
         return np.nan
+    if wrapped:
+        finiteValues = _recentre(finiteValues)
 
-    counts, binEdges = np.histogram(finiteValues, bins=bins)
-    if not np.any(counts):
-        return np.nan
-
-    binCenters = 0.5 * (binEdges[:-1] + binEdges[1:])
-    peakIndex = int(np.argmax(counts))
-    peakHeight = float(counts[peakIndex])
-    if peakHeight <= 0:
-        return np.nan
-    halfHeight = 0.5 * peakHeight
-
-    # Walk left from the peak to where the histogram crosses half maximum.
-    leftCrossing = None
-    for binIndex in range(peakIndex, 0, -1):
-        if counts[binIndex - 1] <= halfHeight <= counts[binIndex]:
-            xLow, yLow = binCenters[binIndex - 1], counts[binIndex - 1]
-            xHigh, yHigh = binCenters[binIndex], counts[binIndex]
-            fraction = (halfHeight - yLow) / (yHigh - yLow + 1e-12)
-            leftCrossing = xLow + fraction * (xHigh - xLow)
-            break
-
-    rightCrossing = None
-    for binIndex in range(peakIndex, len(counts) - 1):
-        if counts[binIndex] >= halfHeight >= counts[binIndex + 1]:
-            xLow, yLow = binCenters[binIndex], counts[binIndex]
-            xHigh, yHigh = binCenters[binIndex + 1], counts[binIndex + 1]
-            fraction = (halfHeight - yLow) / (yHigh - yLow + 1e-12)
-            rightCrossing = xLow + fraction * (xHigh - xLow)
-            break
-
-    # No crossing on one of the sides: the peak sits against the edge.
-    if leftCrossing is None or rightCrossing is None:
-        return np.nan
-    return float(rightCrossing - leftCrossing)
+    tail = (1.0 - _FWHM_FRACTION) / 2.0
+    low, high = _interpolated_percentiles(finiteValues, [tail, 1.0 - tail])
+    return float(high - low)
 
 
-def fwhm_background(img: np.ndarray, mask: Optional[np.ndarray] = None):
-    """FWHM of the background phase histogram: how spread out the noise is."""
+def fwhm_background(img: np.ndarray, mask: Optional[np.ndarray] = None,
+                    wrapped: bool = True):
+    """FWHM of the background phase distribution, in radians."""
     backgroundValues = img[mask] if mask is not None else img.ravel()
-    return _fwhm_from_values(backgroundValues, bins=100)
+    return _fwhm_from_values(backgroundValues, wrapped=wrapped)
 
 
 def _shannon_entropy(values: np.ndarray, bins: int = 256, base: float = 2.0) -> float:

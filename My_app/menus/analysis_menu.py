@@ -71,7 +71,7 @@ def _show_module1_dialog(parent_frame):
         'legendre_zones': {'label': 'Legendre - Background Zones'},
     }
     
-    selected = show_metric_dialog(parent_frame, "Residual Background Phase Variance - Select Metrics", config)
+    selected = show_metric_dialog(parent_frame, "Background Metrics - Select Metrics", config)
     
     if selected:
         _process_selected_metrics(parent_frame, selected)
@@ -122,7 +122,7 @@ def _show_module2_dialog(parent_frame):
         'fwhm_global_unwrapped': {'label': 'FWHM - Unwrapped'},
     }
     
-    selected = show_metric_dialog(parent_frame, "Global Phase Distortion Metrics - Select Metrics", config)
+    selected = show_metric_dialog(parent_frame, "Global Metrics - Select Metrics", config)
     
     if selected:
         _process_selected_metrics(parent_frame, selected)
@@ -157,7 +157,7 @@ def _show_module3_dialog(parent_frame):
         'psnr': {'label': 'Peak Signal-to-Noise Ratio (PSNR)'},
     }
     
-    selected = show_metric_dialog(parent_frame, "Ground-Truth Comparisons - Select Metrics", config)
+    selected = show_metric_dialog(parent_frame, "Ground-Truth Comparison - Select Metrics", config)
     
     if selected:
         _process_selected_metrics(parent_frame, selected)

@@ -34,6 +34,8 @@ class MainFrame(wx.Frame):
     def __init__(self, parent, title, size):
         super().__init__(parent, title=title, size=size)
         self.SetIcons(icons.app_icons())
+        self.complexityProcesses = []
+        self.endedDialogs = []
         self._initialize_components()
         self._setup_menus()
         self._setup_layout()
@@ -353,6 +355,16 @@ class MainFrame(wx.Frame):
         # same image and the same values as the window it follows.
         if reading is not None:
             self._show_imagej_reading(reading)
+
+        # Raised again once the click is over: Windows hands the focus back to this window.
+        wx.CallLater(300, self._raise_imagej_window, imageName)
+
+    def _raise_imagej_window(self, image_title):
+        try:
+            from core.imagej_bridge import bring_image_to_front
+            bring_image_to_front(image_title)
+        except Exception:
+            pass
 
     def _ensure_imagej_polling(self):
         """Start polling ImageJ for edits, once an image has actually been sent."""
@@ -937,14 +949,9 @@ class MainFrame(wx.Frame):
         backgroundPixels = np.sum(background_mask)
         samplePixels = np.sum(~background_mask)
 
-        # A row segmented differently from the rest of the batch is marked, so
-        # that it is not read as directly comparable with the others.
-        # With the level in it, the column alone reproduces the mask.
+        # The full recipe of each row, level included: the column alone
+        # reproduces the mask, whether or not it matches the batch recipe.
         segmentation = "" if recipe is None else recipe.describe(threshold)
-        batchRecipe = self._cache.segmentation_recipe
-        if recipe is not None and batchRecipe is not None \
-                and not recipe.same_as(batchRecipe):
-            segmentation = "* " + segmentation
 
         self.update_mask_table(
             name, threshold, totalPixels, backgroundPixels,
@@ -1432,6 +1439,33 @@ class MainFrame(wx.Frame):
         return cleaned or "image"
 
     def on_close(self, event):
+        openWindows = [window for window in wx.GetTopLevelWindows() if window is not self]
+        modalDialogs = [window for window in openWindows
+                        if isinstance(window, wx.Dialog) and window.IsModal()]
+        if modalDialogs:
+            for modalDialog in modalDialogs:
+                if modalDialog not in self.endedDialogs:
+                    self.endedDialogs.append(modalDialog)
+                    modalDialog.EndModal(wx.ID_CANCEL)
+            wx.CallLater(100, self.Close, True)
+            if event.CanVeto():
+                event.Veto()
+            return
+
+        for complexityProcess in self.complexityProcesses:
+            if complexityProcess.poll() is None:
+                try:
+                    complexityProcess.terminate()
+                except Exception:
+                    pass
+        self.complexityProcesses.clear()
+
+        for openWindow in openWindows:
+            try:
+                openWindow.Destroy()
+            except Exception:
+                pass
+
         self.Destroy()
 
     
@@ -1458,7 +1492,10 @@ class MainFrame(wx.Frame):
                 )
                 return
 
-            subprocess.Popen([sys.executable, guiScript])
+            self.complexityProcesses = [complexityProcess for complexityProcess
+                                        in self.complexityProcesses
+                                        if complexityProcess.poll() is None]
+            self.complexityProcesses.append(subprocess.Popen([sys.executable, guiScript]))
 
             # No confirmation dialog: it left the new window opening behind.
             self.SetStatusText(
@@ -1600,6 +1637,22 @@ class MainFrame(wx.Frame):
         self._unwrap_warning_shown = True
         return self._unwrap_choice
 
+    def _drop_closed_image_rows(self):
+        # Rows of images whose tab was closed leave the tables on the next calculation.
+        openNames = {self.notebook.GetPageText(pageIndex)
+                     for pageIndex in range(self.notebook.GetPageCount())}
+        for resultTable, valueStore in ((self.metric_table, self._metric_values),
+                                        (self.mask_table, self._mask_values)):
+            if resultTable is None:
+                continue
+            for rowIndex in reversed(range(resultTable.GetItemCount())):
+                rowName = resultTable.GetItemText(rowIndex, 0)
+                if rowName not in openNames:
+                    resultTable.DeleteItem(rowIndex)
+                    valueStore.pop(rowName, None)
+            self._stripe(resultTable)
+        self._refresh_frozen_names()
+
     def _calculate_multiple_metrics(self, metrics_dict, image_indices):
         # Every selected metric over every selected image, one threshold each.
 
@@ -1615,6 +1668,7 @@ class MainFrame(wx.Frame):
         # Verify ground-truth if needed
         if not self._ensure_ground_truth_loaded(metrics_dict):
             return
+        self._drop_closed_image_rows()
         self._unwrap_warning_shown = False
         self._skip_unwrapped_metrics = False
         # Everything the operator was asked last time is asked again: the masks
@@ -1956,6 +2010,19 @@ class MainFrame(wx.Frame):
                "" if len(outside) == 1 else "s",
                ", ".join(str(number) for number in outside)))
 
+    @staticmethod
+    def _wrapped_keyword(metric_function, wrapped):
+        """{'wrapped': ...} for a metric that takes it, {} for any other.
+
+        FWHM re-centres wrapped phase on its circular mean and must leave
+        unwrapped phase alone, and the values alone cannot say which they
+        are: an unwrapped background can lie inside [-pi, pi] too."""
+        try:
+            parameters = inspect.signature(metric_function).parameters
+        except (TypeError, ValueError):
+            return {}
+        return {'wrapped': bool(wrapped)} if 'wrapped' in parameters else {}
+
     def _skip(self, reason):
         """Record WHY a metric could not be computed, and return None."""
         # Discarding the exception made a cancelled dialog look like a bug.
@@ -2101,12 +2168,17 @@ class MainFrame(wx.Frame):
             if self._zones_outside(zones, zoneSample.shape):
                 return self._skip_zones_outside(zones, zoneSample.shape)
 
+            # A metric that treats wrapped and unwrapped phase differently
+            # (FWHM) is told which one the zones hold.
+            zoneKeywords = self._wrapped_keyword(
+                metricFunction, wrapped=not masks_cache.get('zones_unwrapped', False))
+
             # Calculate metric in each zone
             values = []
             zoneStats = []
             for index, (xMin, xMax, yMin, yMax) in enumerate(zones, start=1):
                 zoneImage = zoneSample[yMin:yMax, xMin:xMax]
-                zoneValue = metricFunction(zoneImage)
+                zoneValue = metricFunction(zoneImage, **zoneKeywords)
                 values.append(zoneValue)
                 zoneStats.append({
                     'zone': index,
@@ -2169,7 +2241,10 @@ class MainFrame(wx.Frame):
                                            sample_is_bright=tsmSampleIsBright)
                 elif 'use_unwrap' in parameters:
                     # Already unwrapped above: asking again would unwrap twice.
-                    value = metricFunction(processedSample, use_unwrap=False)
+                    value = metricFunction(
+                        processedSample, use_unwrap=False,
+                        **self._wrapped_keyword(metricFunction,
+                                                wrapped=not needsUnwrap))
                 else:
                     value = metricFunction(processedSample)
                 
@@ -2200,7 +2275,10 @@ class MainFrame(wx.Frame):
             
             try:
                 # Module 1 metrics take (image, mask); this frame handles zones.
-                value = metricFunction(processedSample, backgroundMask)
+                value = metricFunction(
+                    processedSample, backgroundMask,
+                    **self._wrapped_keyword(metricFunction,
+                                            wrapped=not needsUnwrap))
                 self.update_table_with_zones(image_name, tableColumn, value)
                 return value
             except Exception as error:
@@ -2332,7 +2410,7 @@ class MainFrame(wx.Frame):
         with wx.FileDialog(
             self, 
             "Select Ground-Truth Image",
-            wildcard=("Image files (*.png;*.jpg;*.bmp;*.tif)|*.png;*.jpg;*.bmp;*.tif|"
+            wildcard=("Image files (*.png;*.jpg;*.bmp;*.tif;*.tiff)|*.png;*.jpg;*.bmp;*.tif;*.tiff|"
                       "MAT files (*.mat)|*.mat|"
                       "NumPy arrays (*.npy)|*.npy"),
             style=wx.FD_OPEN | wx.FD_FILE_MUST_EXIST

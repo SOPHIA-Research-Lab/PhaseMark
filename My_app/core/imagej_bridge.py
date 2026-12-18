@@ -140,6 +140,8 @@ def _ensure_imagej_started(parent_window=None):
     scyjava.config.set_manage_deps(False)
     scyjava.config.add_classpath(os.path.join(fijiPath, "jars", "*"))
     scyjava.config.add_classpath(os.path.join(fijiPath, "plugins", "*"))
+    # Without it ImageJ builds its menus without Fiji's plugins (SIFT, bUnwarpJ...).
+    scyjava.config.add_option("-Dplugins.dir=%s" % fijiPath)
 
 
     IJ = jimport('ij.IJ')
@@ -229,6 +231,13 @@ def show_imagej_gui(parent_window=None):
 
     _ij_frame.addWindowListener(SafeCloseListener())
     _bring_to_front(_ij_frame)
+
+
+def bring_image_to_front(title):
+    """Raise the ImageJ window that shows `title`, if it is still open."""
+    imagePlus = _active_images.get(title)
+    if imagePlus is not None:
+        _bring_to_front(imagePlus.getWindow())
 
 
 def _show_or_replace(title, processor):

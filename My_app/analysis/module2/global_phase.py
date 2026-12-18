@@ -404,9 +404,12 @@ def sharpness_global(phase: np.ndarray, use_unwrap: bool = False, beta: float = 
     return np.sum(intensity ** beta) / (rowCount * colCount)
 
 
-def fwhm_global(phase: np.ndarray, use_unwrap: bool = False, bins: int = 100):
-    """FWHM of the whole-image phase histogram, in radians, NaN when undefined."""
-    # The Module 1 estimator applied to the whole field.
+def fwhm_global(phase: np.ndarray, use_unwrap: bool = False, wrapped: bool = None):
+    """FWHM of the whole-field phase distribution, in radians.
+
+    The Module 1 estimator applied to the whole field. `wrapped` says whether
+    the phase handed in is wrapped; left out, it is taken to be wrapped unless
+    this call unwraps it."""
     from analysis.module1.residual_background import _fwhm_from_values
 
     phase = np.asarray(phase, dtype=np.float64)
@@ -415,5 +418,8 @@ def fwhm_global(phase: np.ndarray, use_unwrap: bool = False, bins: int = 100):
 
     if use_unwrap:
         phase = unwrap_phase(phase)
+        wrapped = False
+    elif wrapped is None:
+        wrapped = True
 
-    return _fwhm_from_values(phase, bins=bins)
+    return _fwhm_from_values(phase, wrapped=wrapped)

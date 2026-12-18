@@ -617,21 +617,19 @@ def fit_model(x_raw, y_raw, model: dict) -> ModelFit:
 
 
 def _format_equation(name, a, b, p_exp) -> str:
-    if name == "O(N log N)":
-        return f"y = ({a:.4e})*N*log2(N) + ({b:.4e})"
-    if name == "O(N^p) free":
-        return f"y = ({a:.4e})*N^{p_exp:.3f} + ({b:.4e})"
+    """Ecuacion ajustada, con 3 cifras significativas en cada numero."""
     if name == "O(1)":
-        return f"y = ({a:.4e})"
-    if name == "O(sqrt N)":
-        return f"y = ({a:.4e})*sqrt(N) + ({b:.4e})"
-    if name == "O(N^1.5)":
-        return f"y = ({a:.4e})*N^1.5 + ({b:.4e})"
-    if name == "O(N^2)":
-        return f"y = ({a:.4e})*N^2 + ({b:.4e})"
-    if name == "O(N^3)":
-        return f"y = ({a:.4e})*N^3 + ({b:.4e})"
-    return f"y = ({a:.4e})*N + ({b:.4e})"
+        return f"y = ({a:.3g})"
+    terms = {
+        "O(sqrt N)": "sqrt(N)",
+        "O(N)": "N",
+        "O(N log N)": "N*log2(N)",
+        "O(N^1.5)": "N^1.5",
+        "O(N^2)": "N^2",
+        "O(N^3)": "N^3",
+    }
+    term = f"N^{p_exp:.3g}" if name == "O(N^p) free" else terms[name]
+    return f"y = ({a:.3g})*{term} + ({b:.3g})"
 
 
 def fit_all_models(x, y) -> list:

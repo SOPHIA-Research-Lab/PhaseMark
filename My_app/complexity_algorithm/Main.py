@@ -1,4 +1,5 @@
 import os
+import ctypes
 import subprocess
 import platform
 import re
@@ -17,7 +18,7 @@ import importlib
 import perf_protocol
 from visualizer_v2 import (
     analyze_file, format_verdict_report, create_plots as create_plots_v2,
-    METRICS,
+    fit_legends, METRICS,
 )
 from complexity_fit import ShapeFilter
 # --- Funciones existentes ---
@@ -430,6 +431,8 @@ def remove_main_block(code: str) -> str:
 
 # --- Nueva interfaz Tkinter ---
 FOLDER_TOOLTIP = "Select the folder containing the benchmark images"
+# Alto minimo de la figura (px logicos); si no cabe, el panel muestra scroll vertical
+PLOT_MIN_HEIGHT = 500
 
 
 def msg_error(title, text):
@@ -446,7 +449,11 @@ def msg_info(title, text):
 
 class PerformanceAnalyzerApp(wx.Frame):
     def __init__(self, parent):
-        super().__init__(parent, title="Performance and Complexity Analyzer", size=(900, 700))
+        super().__init__(parent, title="Performance and Complexity Analyzer")
+        screen = wx.Display().GetClientArea()
+        wanted = self.FromDIP(wx.Size(1400, 850))
+        self.SetSize(min(wanted.width, screen.width), min(wanted.height, screen.height))
+        self.SetMinSize(self.FromDIP(wx.Size(900, 550)))
 
         self.function_module = None
         self.function_info = None
@@ -457,6 +464,7 @@ class PerformanceAnalyzerApp(wx.Frame):
         self.current_figure = None
         self.current_fit_data = None
         self.current_txt_file = None
+        self.plot_toolbar = None
 
         # Inicializar lista para múltiples archivos
         self.loaded_txt_files = []  # Lista para múltiples archivos
@@ -466,7 +474,7 @@ class PerformanceAnalyzerApp(wx.Frame):
         self.CreateStatusBar()
         self.setup_menus()
         self.setup_ui()
-        self.Center()
+        self.Centre()
 
     def setup_menus(self):
         menubar = wx.MenuBar()
@@ -492,40 +500,65 @@ class PerformanceAnalyzerApp(wx.Frame):
         self.Bind(wx.EVT_MENU, lambda e: self.generate_plots(), plots_item)
 
     def setup_ui(self):
-        # One root panel, and the notebook inside a sizer. Before this the
-        # notebook hung straight off the wx.Frame with no sizer at all, so it
-        # did not fill the window and the frame's COLOUR_APPWORKSPACE
-        # (#ABABAB) showed around it, a different gray from the #F0F0F0 of the
-        # panels inside. The main window had the same defect.
-        self.root_panel = wx.Panel(self)
+        self.setup_toolbar()
+        # Pantalla dividida: análisis a la izquierda, visualización a la derecha
+        self.main_splitter = wx.SplitterWindow(self, style=wx.SP_LIVE_UPDATE)
+        self.main_splitter.SetMinimumPaneSize(self.FromDIP(380))
+        self.main_splitter.SetSashGravity(0.3)
+        # Con el tamaño real desde el inicio, la posición pedida del divisor se respeta
+        self.main_splitter.SetSize(self.GetClientSize())
 
-        # Notebook (pestañas)
-        self.notebook = wx.aui.AuiNotebook(
-            self.root_panel, style=wx.aui.AUI_NB_TOP | wx.aui.AUI_NB_TAB_MOVE)
+        self.analysis_panel = wx.Panel(self.main_splitter)
+        self.setup_analysis_panel()
 
-        # Pestaña 1: Análisis de performance
-        self.analysis_panel = wx.Panel(self.notebook)
-        self.notebook.AddPage(self.analysis_panel, "Analysis")
-        self.setup_analysis_tab()
+        self.visualization_panel = wx.Panel(self.main_splitter)
+        self.setup_visualization_panel()
 
-        # Pestaña 2: Visualización de resultados
-        self.visualization_panel = wx.Panel(self.notebook)
-        self.notebook.AddPage(self.visualization_panel, "Visualization")
-        self.setup_visualization_tab()
+        self.main_splitter.SplitVertically(self.analysis_panel, self.visualization_panel,
+                                           self.FromDIP(520))
 
-        panel_sizer = wx.BoxSizer(wx.VERTICAL)
-        panel_sizer.Add(self.notebook, 1, wx.EXPAND)
-        self.root_panel.SetSizer(panel_sizer)
+        frameSizer = wx.BoxSizer(wx.VERTICAL)
+        frameSizer.Add(self.toolbar, 0, wx.EXPAND)
+        frameSizer.Add(self.main_splitter, 1, wx.EXPAND)
+        self.SetSizer(frameSizer)
 
-        frame_sizer = wx.BoxSizer(wx.VERTICAL)
-        frame_sizer.Add(self.root_panel, 1, wx.EXPAND)
-        self.SetSizer(frame_sizer)
+    def setup_toolbar(self):
+        # Same AuiToolBar and Tabler icons as the PhaseMark main toolbar.
+        from ui import icons
 
-    def setup_analysis_tab(self):
+        self.toolbar = wx.aui.AuiToolBar(
+            self, style=wx.aui.AUI_TB_DEFAULT_STYLE | wx.aui.AUI_TB_HORZ_TEXT)
+
+        def addTool(toolLabel, iconName, toolHandler, helpText):
+            toolItem = self.toolbar.AddTool(wx.ID_ANY, toolLabel,
+                                            icons.icon(iconName, 24, self),
+                                            short_help_string=helpText)
+            self.Bind(wx.EVT_MENU, toolHandler, toolItem)
+            return toolItem.GetId()
+
+        addTool("Open", 'open', self.browse_python_file,
+                "Open the Python file to analyze (Ctrl+O)")
+        self.runToolId = addTool("Run Analysis", 'run', lambda e: self.run_analysis(),
+                                 "Profile the selected function (Ctrl+R)")
+        self.toolbar.AddSeparator()
+        addTool("Load Results", 'load_results', self.load_results_file,
+                "Load one or more results files (Ctrl+L)")
+        self.generateToolId = addTool("Generate Plots", 'plots', lambda e: self.generate_plots(),
+                                      "Fit and plot the loaded results (Ctrl+G)")
+        self.downloadToolId = addTool("Download Plot", 'download', lambda e: self.download_plot(),
+                                      "Save the current plot as an image")
+        self.toolbar.AddSeparator()
+        self.clearToolId = addTool("Clear", 'clear', lambda e: self.clear_loaded_files(),
+                                   "Remove the loaded results files")
+
+        self.toolbar.EnableTool(self.runToolId, False)
+        self.toolbar.Realize()
+
+    def setup_analysis_panel(self):
         panel = self.analysis_panel
         outer = wx.BoxSizer(wx.VERTICAL)
 
-        grid = wx.FlexGridSizer(cols=3, vgap=6, hgap=6)
+        grid = wx.FlexGridSizer(cols=3, vgap=4, hgap=4)
         grid.AddGrowableCol(1)
 
         # Selección de archivo Python
@@ -543,98 +576,85 @@ class PerformanceAnalyzerApp(wx.Frame):
         grid.Add(self.function_combo, 1, wx.EXPAND)
         grid.Add((0, 0))
 
-        outer.Add(grid, 0, wx.EXPAND | wx.ALL, 10)
+        outer.Add(grid, 0, wx.EXPAND | wx.ALL, 5)
 
         # Frame para parámetros
         param_box = wx.StaticBoxSizer(wx.VERTICAL, panel, "Function Parameters")
         self.param_panel = wx.Panel(param_box.GetStaticBox())
-        self.param_grid = wx.FlexGridSizer(cols=4, vgap=4, hgap=6)
+        self.param_grid = wx.FlexGridSizer(cols=4, vgap=2, hgap=4)
         self.param_grid.AddGrowableCol(1)
         self.param_panel.SetSizer(self.param_grid)
-        param_box.Add(self.param_panel, 1, wx.EXPAND | wx.ALL, 5)
-        outer.Add(param_box, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        param_box.Add(self.param_panel, 1, wx.EXPAND | wx.ALL, 2)
+        outer.Add(param_box, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 5)
 
-        # Parámetros comunes
-        common = wx.FlexGridSizer(cols=3, vgap=6, hgap=6)
-        common.AddGrowableCol(1)
-
-        common.Add(wx.StaticText(panel, label="Repetitions:"), 0, wx.ALIGN_CENTER_VERTICAL)
-        self.repetitions_ctrl = wx.SpinCtrl(panel, min=1, max=20, initial=5, size=(80, -1))
-        common.Add(self.repetitions_ctrl)
-        common.Add((0, 0))
-
-        common.Add(wx.StaticText(panel, label="Output file:"), 0, wx.ALIGN_CENTER_VERTICAL)
+        # Archivo de salida
+        output_row = wx.BoxSizer(wx.HORIZONTAL)
+        output_row.Add(wx.StaticText(panel, label="Output file:"), 0,
+                       wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
         self.output_ctrl = wx.TextCtrl(panel, value="performance.txt")
-        common.Add(self.output_ctrl, 1, wx.EXPAND)
+        output_row.Add(self.output_ctrl, 1, wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
         browse_out = wx.Button(panel, label="Browse")
         browse_out.Bind(wx.EVT_BUTTON, self.browse_output_file)
-        common.Add(browse_out)
+        output_row.Add(browse_out)
+        outer.Add(output_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 5)
 
-        outer.Add(common, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 10)
-
-        # Botón de ejecución
+        # Repeticiones y botón de ejecución en la misma fila
+        run_row = wx.BoxSizer(wx.HORIZONTAL)
+        run_row.Add(wx.StaticText(panel, label="Repetitions:"), 0,
+                    wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
+        self.repetitions_ctrl = wx.SpinCtrl(panel, min=1, max=20, initial=5,
+                                            size=self.FromDIP(wx.Size(70, -1)))
+        run_row.Add(self.repetitions_ctrl, 0, wx.ALIGN_CENTER_VERTICAL)
+        run_row.AddStretchSpacer()
         self.run_button = wx.Button(panel, label="Run Analysis")
         self.run_button.Enable(False)
         self.run_button.Bind(wx.EVT_BUTTON, lambda e: self.run_analysis())
-        outer.Add(self.run_button, 0, wx.ALIGN_CENTER | wx.ALL, 15)
+        run_row.Add(self.run_button, 0, wx.ALIGN_CENTER_VERTICAL)
+        outer.Add(run_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 5)
 
         # Área de log
         log_box = wx.StaticBoxSizer(wx.VERTICAL, panel, "Execution Log")
         self.log_text = wx.TextCtrl(log_box.GetStaticBox(),
                                     style=wx.TE_MULTILINE | wx.TE_READONLY | wx.HSCROLL)
-        log_box.Add(self.log_text, 1, wx.EXPAND | wx.ALL, 5)
-        outer.Add(log_box, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        log_box.Add(self.log_text, 1, wx.EXPAND | wx.ALL, 2)
+        outer.Add(log_box, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 5)
 
         panel.SetSizer(outer)
 
-    def setup_visualization_tab(self):
-        """Configurar la pestaña de visualización de resultados"""
+    def setup_visualization_panel(self):
+        """Configurar el panel de visualización de resultados"""
         panel = self.visualization_panel
         outer = wx.BoxSizer(wx.VERTICAL)
 
-        # Barra de controles
-        controls = wx.BoxSizer(wx.HORIZONTAL)
-
-        load_btn = wx.Button(panel, label="Load Results Files")
-        load_btn.Bind(wx.EVT_BUTTON, self.load_results_file)
-        controls.Add(load_btn, 0, wx.RIGHT, 5)
-
-        self.generate_btn = wx.Button(panel, label="Generate Plots")
-        self.generate_btn.Bind(wx.EVT_BUTTON, lambda e: self.generate_plots())
-        controls.Add(self.generate_btn, 0, wx.RIGHT, 5)
-
-        self.clear_btn = wx.Button(panel, label="Clear Files")
-        self.clear_btn.Bind(wx.EVT_BUTTON, lambda e: self.clear_loaded_files())
-        controls.Add(self.clear_btn, 0, wx.RIGHT, 5)
-
-        self.download_btn = wx.Button(panel, label="Download Plot")
-        self.download_btn.Bind(wx.EVT_BUTTON, lambda e: self.download_plot())
-        controls.Add(self.download_btn, 0, wx.RIGHT, 10)
-
-        # Label para mostrar archivos cargados
-        self.file_label = wx.StaticText(panel, label="No files loaded")
-        controls.Add(self.file_label, 1, wx.ALIGN_CENTER_VERTICAL)
-
-        outer.Add(controls, 0, wx.EXPAND | wx.ALL, 10)
+        # Label para mostrar archivos cargados (una línea; lista completa en el tooltip)
+        self.file_label = wx.StaticText(panel, label="No files loaded",
+                                        style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE)
+        outer.Add(self.file_label, 0, wx.EXPAND | wx.ALL, 5)
 
         # Splitter: gráficos arriba, log del visualizador abajo
         splitter = wx.SplitterWindow(panel, style=wx.SP_LIVE_UPDATE)
-        splitter.SetMinimumPaneSize(80)
-        splitter.SetSashGravity(0.75)
+        splitter.SetMinimumPaneSize(self.FromDIP(60))
+        splitter.SetSashGravity(0.8)
 
-        self.plot_panel = wx.Panel(splitter)
+        # Área del gráfico: figura con scroll vertical y barra de navegación fija debajo
+        self.plot_area = wx.Panel(splitter)
+        plot_area_sizer = wx.BoxSizer(wx.VERTICAL)
+        self.plot_panel = wx.ScrolledWindow(self.plot_area, style=wx.VSCROLL)
+        self.plot_panel.SetScrollRate(0, self.FromDIP(20))
         self.plot_sizer = wx.BoxSizer(wx.VERTICAL)
         self.plot_panel.SetSizer(self.plot_sizer)
+        plot_area_sizer.Add(self.plot_panel, 1, wx.EXPAND)
+        self.plot_area.SetSizer(plot_area_sizer)
 
         viz_log_panel = wx.Panel(splitter)
-        viz_log_sizer = wx.StaticBoxSizer(wx.VERTICAL, viz_log_panel, "Log")
+        viz_log_sizer = wx.StaticBoxSizer(wx.VERTICAL, viz_log_panel, "Analysis Log")
         self.viz_log_text = wx.TextCtrl(viz_log_sizer.GetStaticBox(),
                                         style=wx.TE_MULTILINE | wx.TE_READONLY | wx.HSCROLL)
-        viz_log_sizer.Add(self.viz_log_text, 1, wx.EXPAND | wx.ALL, 5)
+        viz_log_sizer.Add(self.viz_log_text, 1, wx.EXPAND | wx.ALL, 2)
         viz_log_panel.SetSizer(viz_log_sizer)
 
-        splitter.SplitHorizontally(self.plot_panel, viz_log_panel, 430)
-        outer.Add(splitter, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 10)
+        splitter.SplitHorizontally(self.plot_area, viz_log_panel, -self.FromDIP(140))
+        outer.Add(splitter, 1, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 5)
 
         panel.SetSizer(outer)
 
@@ -715,7 +735,7 @@ class PerformanceAnalyzerApp(wx.Frame):
                 default = str(param.default) if param.default != param.empty else ""
                 is_image_param = param_name.lower() in ['folder', 'path', 'directory', 'image_path'] or i == 0
                 style = wx.TE_READONLY if is_image_param else 0
-                entry = wx.TextCtrl(panel, value=default, size=(250, -1), style=style)
+                entry = wx.TextCtrl(panel, value=default, size=self.FromDIP(wx.Size(120, -1)), style=style)
                 self.param_grid.Add(entry, 1, wx.EXPAND)
                 self.function_args[param_name] = entry
 
@@ -741,6 +761,8 @@ class PerformanceAnalyzerApp(wx.Frame):
 
             self.run_button.Enable(True)
             self.run_item.Enable(True)
+            self.toolbar.EnableTool(self.runToolId, True)
+            self.toolbar.Refresh()
 
         except Exception as e:
             msg_error("Error", f"Could not retrieve function information: {e}")
@@ -937,6 +959,12 @@ class PerformanceAnalyzerApp(wx.Frame):
                     f.write(f"Success rate: {(total_items - total_errors) / total_items * 100:.2f}%\n")
 
             self.log_message(f"Analysis completed. Results saved in: {output_file}")
+
+            # Cargar el resultado en la visualización y graficarlo de una vez
+            if total_items > 0:
+                self.add_results_files([os.path.abspath(output_file)])
+                self.generate_plots()
+
             msg_info("Success", f"Analysis completed. Results in: {output_file}")
             
         except Exception as e:
@@ -952,6 +980,10 @@ class PerformanceAnalyzerApp(wx.Frame):
                 return
             filepaths = dlg.GetPaths()
 
+        self.add_results_files(filepaths)
+
+    def add_results_files(self, filepaths):
+        """Agregar archivos de resultados a la lista, sin repetir los ya cargados"""
         for filepath in filepaths:
             if filepath not in self.loaded_txt_files:
                 self.loaded_txt_files.append(filepath)
@@ -961,7 +993,6 @@ class PerformanceAnalyzerApp(wx.Frame):
 
         # Habilitar botones que requieren archivos
         self.update_buttons_state()
-        self.notebook.SetSelection(1)
 
     def clear_loaded_files(self):
         """Limpiar lista de archivos cargados"""
@@ -971,10 +1002,8 @@ class PerformanceAnalyzerApp(wx.Frame):
             self.update_file_list_display()
 
             # Limpiar también el área de gráficos
-            self.plot_sizer.Clear(True)
-            self.plot_panel.Layout()
+            self.clear_plot()
 
-            self.current_figure = None
             self.current_fit_data = {}
             self.update_buttons_state()
 
@@ -985,10 +1014,12 @@ class PerformanceAnalyzerApp(wx.Frame):
     def update_file_list_display(self):
         """Actualizar display de archivos cargados"""
         if self.loaded_txt_files:
-            file_list = "\n".join([f"• {os.path.basename(f)}" for f in self.loaded_txt_files])
-            self.file_label.SetLabel(f"Files loaded: {len(self.loaded_txt_files)}\n{file_list}")
+            names = [os.path.basename(f) for f in self.loaded_txt_files]
+            self.file_label.SetLabel(f"Files loaded: {len(names)} ({', '.join(names)})")
+            self.file_label.SetToolTip("\n".join(names))
         else:
             self.file_label.SetLabel("No files loaded")
+            self.file_label.UnsetToolTip()
         self.SetStatusText(f"{len(self.loaded_txt_files)} results file(s) loaded")
         self.visualization_panel.Layout()
 
@@ -997,32 +1028,62 @@ class PerformanceAnalyzerApp(wx.Frame):
         has_files = len(self.loaded_txt_files) > 0
 
         # Botón de generar gráficos - solo habilitado si hay archivos
-        self.generate_btn.Enable(has_files)
+        self.toolbar.EnableTool(self.generateToolId, has_files)
 
         # Botón de descarga - solo habilitado si hay un gráfico actual
         has_plot = hasattr(self, 'current_figure') and self.current_figure is not None
-        self.download_btn.Enable(has_plot)
+        self.toolbar.EnableTool(self.downloadToolId, has_plot)
 
         # Botón de limpiar - siempre habilitado
-        self.clear_btn.Enable(True)
+        self.toolbar.EnableTool(self.clearToolId, True)
+        self.toolbar.Refresh()
+
+    def clear_plot(self):
+        """Quitar la figura actual y su barra de navegación"""
+        self.plot_sizer.Clear(True)
+        if self.plot_toolbar is not None:
+            self.plot_toolbar.Destroy()
+            self.plot_toolbar = None
+        self.plot_panel.Scroll(0, 0)
+        self.plot_panel.FitInside()
+        self.plot_area.Layout()
+        self.current_figure = None
+        self.update_buttons_state()
 
     def show_figure(self, fig):
         """Mostrar una figura de matplotlib (con barra de navegación) en el panel de gráficos"""
-        self.plot_sizer.Clear(True)
+        self.clear_plot()
         canvas = FigureCanvas(self.plot_panel, -1, fig)
-        toolbar = NavigationToolbar(canvas)
-        toolbar.Realize()
+        canvas.SetMinSize(self.FromDIP(wx.Size(200, PLOT_MIN_HEIGHT)))
         self.plot_sizer.Add(canvas, 1, wx.EXPAND)
-        self.plot_sizer.Add(toolbar, 0, wx.EXPAND)
-        self.plot_panel.Layout()
+
+        # La barra queda fuera del área con scroll para que siempre esté visible
+        toolbar = NavigationToolbar(canvas)
+        toolbar.Reparent(self.plot_area)
+        toolbar.Realize()
+        self.plot_area.GetSizer().Add(toolbar, 0, wx.EXPAND)
+        self.plot_toolbar = toolbar
+
+        self.plot_area.Layout()
+        self.plot_panel.FitInside()
+
+        # El canvas captura la rueda del mouse: se reenvía como scroll del panel
+        def on_wheel(event):
+            notches = event.GetWheelRotation() / event.GetWheelDelta()
+            if notches:
+                step = max(1, round(abs(notches) * 3))
+                y = self.plot_panel.GetViewStart()[1] + (-step if notches > 0 else step)
+                self.plot_panel.Scroll(0, max(0, y))
+        canvas.Bind(wx.EVT_MOUSEWHEEL, on_wheel)
 
         # La figura siempre ocupa el espacio del panel: al cambiar el tamaño
-        # (ventana, divisor del log) se reacomodan ejes, leyendas y márgenes.
+        # (ventana, divisores) se reacomodan ejes, leyendas y márgenes.
         def refit(event):
             event.Skip()  # el canvas ajusta el tamaño de la figura primero
             def relayout():
                 try:
                     fig.tight_layout()
+                    fit_legends(fig)
                     canvas.draw_idle()
                 except Exception:
                     pass  # panel demasiado chico: se reintenta en el próximo resize
@@ -1040,7 +1101,7 @@ class PerformanceAnalyzerApp(wx.Frame):
         shape_filter = ShapeFilter.NONE  # sin filtros: se usan todos los puntos
 
         try:
-            self.plot_sizer.Clear(True)
+            self.clear_plot()
 
             analysis_results = []
             parse_errors = []
@@ -1128,29 +1189,39 @@ class PerformanceAnalyzerApp(wx.Frame):
             msg_error("Error", f"Error saving plot: {str(e)}")
 
     def viz_log_message(self, message):
-        """Mensaje de log para la pestaña Visualization"""
+        """Mensaje de log del panel de visualización"""
         self.viz_log_text.AppendText(message + "\n")
         self.SetStatusText(message.strip().splitlines()[-1][:120] if message.strip() else "")
         wx.SafeYield(None, True)
 
     def log_message(self, message):
-        """Mensaje de log para la pestaña principal"""
+        """Mensaje de log del panel de análisis"""
         self.log_text.AppendText(message + "\n")
         self.SetStatusText(message.strip()[:120])
         wx.SafeYield(None, True)
 
 
 def main():
+    if sys.platform == 'win32':
+        try:
+            ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
+        except Exception:
+            try:
+                ctypes.windll.shcore.SetProcessDpiAwareness(2)
+            except Exception:
+                pass
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("PhaseMark")
+        except Exception:
+            pass
+    appDirectory = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if appDirectory not in sys.path:
+        sys.path.insert(0, appDirectory)
+    from ui import icons
     app = wx.App(False)
     frame = PerformanceAnalyzerApp(None)
+    frame.SetIcons(icons.app_icons())
     frame.Show()
-
-    # Windows does not let a process that the user did not just interact with
-    # take the foreground, so a window launched from another app opens behind
-    # it. Raise() asks for the front; RequestUserAttention flashes the taskbar
-    # button when the system refuses.
-    frame.Raise()
-    frame.RequestUserAttention()
     app.MainLoop()
 
 

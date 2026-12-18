@@ -30,6 +30,12 @@ def load_ground_truth(path):
                     if not fieldName.startswith('__'):
                         return _as_phase(matData[fieldName])
         else:
+            if path.lower().endswith(('.tif', '.tiff')):
+                # A 32-bit float TIFF already holds radians, as File > Open reads it.
+                from core.file_manager import read_float_tiff
+                floatPhase = read_float_tiff(path)
+                if floatPhase is not None:
+                    return floatPhase
             grayscale = Image.open(path).convert("L")
             grayLevels = np.array(grayscale, dtype=float)
             return utRBPV.gray_to_phase(grayLevels)

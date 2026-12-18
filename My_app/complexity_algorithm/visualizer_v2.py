@@ -1,4 +1,4 @@
-"""Analisis y graficado de archivos de resultados; lo usa la pestaña Visualization de Main.py."""
+"""Analisis y graficado de archivos de resultados; lo usa el panel de visualizacion de Main.py."""
 import os
 
 import numpy as np
@@ -16,6 +16,8 @@ from complexity_fit import (
 )
 
 METRICS = [("instr_reps", "Instructions"), ("time_reps", "Time")]
+LABEL_SEPARATOR = "   "  # entre el nombre del archivo y su funcion en la leyenda
+LEGEND_FONTSIZE = 9
 
 
 # ============================================================
@@ -119,14 +121,83 @@ def format_verdict_report(filename, metric_label, verdict) -> str:
     return "\n".join(lines)
 
 
+def _sig3(value) -> str:
+    """Numero con 3 cifras significativas, en notacion mathtext."""
+    rounded = f"{value:.2e}"
+    mantissa, exponent = rounded.split("e")
+    exponent = int(exponent)
+    if -3 <= exponent < 4:
+        return f"{float(rounded):.{max(2 - exponent, 0)}f}"
+    return rf"{mantissa} \times 10^{{{exponent}}}"
+
+
+def fit_label(filename, model_name, a, b, r2, p=None) -> str:
+    """Entrada de la leyenda: archivo, orden de complejidad, funcion ajustada y
+    R2, p.ej. 'SHPC.txt   O(N) = 325 N + 1.73x10^4  (R2=0.9997)'."""
+    # (orden dentro de O(...), termino que multiplica a 'a')
+    forms = {
+        "O(1)": ("1", ""),
+        "O(sqrt N)": (r"\sqrt{N}", r"\sqrt{N}"),
+        "O(N)": ("N", "N"),
+        "O(N log N)": (r"N\,\log N", r"N\,\log_2 N"),
+        "O(N^1.5)": ("N^{1.5}", "N^{1.5}"),
+        "O(N^2)": ("N^{2}", "N^{2}"),
+        "O(N^3)": ("N^{3}", "N^{3}"),
+    }
+    if model_name == "O(N^p) free":
+        power = f"N^{{{p:.3g}}}"
+        order, term = power, power
+    else:
+        order, term = forms[model_name]
+
+    equation = _sig3(a)
+    if term:
+        equation += rf"\,{term}"
+        if b != 0:
+            equation += f" {'-' if b < 0 else '+'} {_sig3(abs(b))}"
+
+    safe_name = filename.replace("$", r"\$")
+    return f"{safe_name}{LABEL_SEPARATOR}$O({order}) = {equation}$  (R²={r2:.4f})"
+
+
+def fit_legends(fig):
+    """Evita que las leyendas se salgan de su eje: si una entrada no cabe en una
+    linea, la funcion pasa debajo del nombre del archivo y, si aun asi no cabe,
+    se reduce la letra. Se llama cada vez que cambia el tamaño de la figura."""
+    renderer = fig.canvas.get_renderer()
+    for ax in fig.axes:
+        legend = ax.get_legend()
+        if legend is None:
+            continue
+        texts = legend.get_texts()
+        limit = ax.get_window_extent(renderer).width * 0.97
+
+        def too_wide():
+            return legend.get_window_extent(renderer).width > limit
+
+        for text in texts:
+            text.set_text(text.get_text().replace("\n", LABEL_SEPARATOR))
+            text.set_fontsize(LEGEND_FONTSIZE)
+        if too_wide():
+            for text in texts:
+                text.set_text(text.get_text().replace(LABEL_SEPARATOR, "\n"))
+        size = LEGEND_FONTSIZE
+        while too_wide() and size > 6:
+            size -= 0.5
+            for text in texts:
+                text.set_fontsize(size)
+
+
 def create_plots(analysis_results):
-    """Genera figura con 2 subplots: instrucciones y tiempo. Si el
-    veredicto abstiene, NO se dibuja curva: solo los puntos (con barras
-    de error de MAD) y el motivo escrito en el grafico."""
+    """Genera figura con 2 subplots: instrucciones y tiempo. Cada archivo tiene
+    una sola entrada en la leyenda (puntos + curva) con su funcion ajustada.
+    Linea discontinua: ajuste validado; punteada: el veredicto se abstuvo y se
+    muestra el ajuste de menor BIC (el motivo queda en el log)."""
     fig = Figure(figsize=(6, 5))
     axes = fig.subplots(2, 1)
     axes_by_metric = {"instr_reps": axes[0], "time_reps": axes[1]}
     file_colors = ['#1f77b4', '#d62728', '#2ca02c', '#ff7f0e', '#9467bd', '#8c564b']
+    legends = {field_name: ([], []) for field_name, _ in METRICS}
 
     for idx, result in enumerate(analysis_results):
         color = file_colors[idx % len(file_colors)]
@@ -144,41 +215,44 @@ def create_plots(analysis_results):
             y = np.array([p.value for p in points], dtype=float)
             yerr = np.array([p.mad for p in points], dtype=float)
 
-            ax.errorbar(x, y, yerr=yerr, fmt='o', color=color, markersize=5,
-                        alpha=0.8, capsize=3, zorder=5, label=f"{fname}")
+            data = ax.errorbar(x, y, yerr=yerr, fmt='o', color=color, markersize=5,
+                               alpha=0.8, capsize=3, zorder=5)
 
             if verdict.model_name is not None:
-                xx = np.linspace(x.min(), x.max(), 500)
-                yy = model_value(verdict.model_name, xx, verdict.model_a,
-                                  verdict.model_b, verdict.model_p)
-                ax.plot(xx, yy, linestyle='--', color=color, linewidth=2, alpha=0.8,
-                        label=(f"  {verdict.model_name}  {verdict.equation}  "
-                               f"(R²={verdict.r2:.4f}, conf={verdict.confidence:.0%})"))
+                model, linestyle = verdict.model_name, '--'
+                a, b, p = verdict.model_a, verdict.model_b, verdict.model_p
             else:
-                # Sin veredicto: igual se muestra el mejor ajuste de scipy
-                # (menor BIC), punteado y marcado como no validado.
-                if verdict.bic_best_model is not None and verdict.fit_a is not None:
-                    xx = np.linspace(x.min(), x.max(), 500)
-                    yy = model_value(verdict.bic_best_model, xx, verdict.fit_a,
-                                      verdict.fit_b, verdict.fit_p)
-                    ax.plot(xx, yy, linestyle=':', color=color, linewidth=2, alpha=0.8,
-                            label=(f"  [no verdict] best BIC fit: "
-                                   f"{verdict.bic_best_model}  {verdict.equation}  "
-                                   f"(R²={verdict.r2:.4f})"))
+                model, linestyle = verdict.bic_best_model, ':'
+                a, b, p = verdict.fit_a, verdict.fit_b, verdict.fit_p
+
+            handle, text = data, fname
+            if model is not None and a is not None:
+                xx = np.linspace(x.min(), x.max(), 500)
+                yy = model_value(model, xx, a, b, p)
+                line, = ax.plot(xx, yy, linestyle=linestyle, color=color,
+                                linewidth=2, alpha=0.8)
+                handle, text = (line, data), fit_label(fname, model, a, b, verdict.r2, p)
+
+            legends[field_name][0].append(handle)
+            legends[field_name][1].append(text)
 
     axes[0].set_xlabel('Total pixels (N)', fontsize=11)
     axes[0].set_ylabel('Instructions', fontsize=11)
     axes[0].set_title('Computational complexity (instructions)', fontsize=12)
     axes[0].tick_params(labelsize=10)
     axes[0].grid(True, linestyle='--', alpha=0.4)
-    axes[0].legend(fontsize=8, loc='upper left')
 
     axes[1].set_xlabel('Total pixels (N)', fontsize=11)
     axes[1].set_ylabel('Time (s)', fontsize=11)
     axes[1].set_title('Time complexity', fontsize=12)
     axes[1].tick_params(labelsize=10)
     axes[1].grid(True, linestyle='--', alpha=0.4)
-    axes[1].legend(fontsize=8, loc='upper left')
+
+    for field_name, (handles, labels) in legends.items():
+        if handles:
+            legend = axes_by_metric[field_name].legend(
+                handles, labels, fontsize=LEGEND_FONTSIZE, loc='upper left')
+            legend.set_in_layout(False)  # su ancho no debe encoger los ejes
 
     fig.tight_layout()
     return fig
