@@ -21,7 +21,7 @@ from visualizer_v2 import (
     fit_legends, METRICS,
 )
 from complexity_fit import ShapeFilter
-# --- Funciones existentes ---
+# --- Existing functions ---
 def detect_dependencies(code: str):
     imports = re.findall(r'^\s*(?:from|import)\s+([a-zA-Z0-9_\.]+)', code, re.MULTILINE)
     std_libs = {
@@ -91,14 +91,14 @@ matplotlib.use("WXAgg")
     return True
 
 def measure_function_perf(func_import_path: str, func_call: str, repetitions: int = 5):
-    # Obtener la ruta del archivo seleccionado por el usuario
+    # Get the path of the file selected by the user
     selected_file_path = getattr(measure_function_perf, 'selected_file_path', None)
     
     if not selected_file_path:
-        # Si no hay archivo seleccionado, ejecutar normalmente
+        # If no file is selected, run normally
         all_results = []
         for rep in range(repetitions):
-            result = execute_perf_measurement("", func_call, None)  # Sin imagen
+            result = execute_perf_measurement("", func_call, None)  # No image
             all_results.append(("Single execution", [result]))
         return all_results
     
@@ -112,10 +112,10 @@ def measure_function_perf(func_import_path: str, func_call: str, repetitions: in
     
     all_results = []
     
-    # Extraer el nombre de la función
+    # Extract the function name
     func_name_match = re.search(r'^(\w+)\(', func_call)
     if not func_name_match:
-        # Ejecución normal SIN imagen
+        # Normal execution WITHOUT image
         for rep in range(repetitions):
             result = execute_perf_measurement(module_code, func_call, None)
             all_results.append(("Single execution", [result]))
@@ -123,7 +123,7 @@ def measure_function_perf(func_import_path: str, func_call: str, repetitions: in
     
     func_name = func_name_match.group(1)
     
-    # Extraer el primer parámetro
+    # Extract the first parameter
     first_param_match = re.search(r'\((.*?)=', func_call)
     if first_param_match:
         first_param_name = first_param_match.group(1)
@@ -132,19 +132,19 @@ def measure_function_perf(func_import_path: str, func_call: str, repetitions: in
         if param_value_match:
             first_param_value = param_value_match.group(1).strip("'\"")
             
-            # Verificar si es un directorio
+            # Check whether it is a directory
             if os.path.isdir(first_param_value):
-                # Determinar si la función espera una imagen o una carpeta
+                # Determine whether the function expects an image or a folder
                 expects_image = check_if_function_expects_image(func_name, module_code)
                 
                 if expects_image:
-                    # Procesar cada imagen en la carpeta y subcarpetas
+                    # Process each image in the folder and its subfolders
                     all_results = process_images_in_folder(
                         first_param_value, first_param_name, param_value_match.group(1),
                         func_call, module_code, repetitions, selected_file_path
                     )
                 else:
-                    # Procesar cada subcarpeta (solo si la función espera carpetas)
+                    # Process each subfolder (only if the function expects folders)
                     all_results = process_subfolders(
                         first_param_value, first_param_name, param_value_match.group(1),
                         func_call, module_code, repetitions, selected_file_path
@@ -152,7 +152,7 @@ def measure_function_perf(func_import_path: str, func_call: str, repetitions: in
                 
                 return all_results
     
-    # Ejecución normal si no es un directorio - SIN imagen
+    # Normal execution if it is not a directory - WITHOUT image
     for rep in range(repetitions):
         result = execute_perf_measurement(module_code, func_call, None)
         all_results.append(("Single execution", [result]))
@@ -160,56 +160,56 @@ def measure_function_perf(func_import_path: str, func_call: str, repetitions: in
     return all_results
 
 def check_if_function_expects_image(func_name: str, module_code: str) -> bool:
-    """Determina si la función espera una imagen como primer parámetro analizando el código"""
-    # Buscar la definición de la función en el código
+    """Determine whether the function expects an image as its first parameter by analyzing the code"""
+    # Find the function definition in the code
     func_pattern = rf"def {func_name}\((.*?)\):"
     match = re.search(func_pattern, module_code, re.DOTALL)
     
     if not match:
-        return True  # Por defecto asumir que espera una imagen cargada
+        return True  # By default, assume it expects a loaded image
     
     params = match.group(1)
-    # Verificar si el primer parámetro tiene pistas de ser una imagen
+    # Check whether the first parameter has hints of being an image
     first_param = params.split(',')[0].strip()
     
-    # Pistas de que espera una imagen cargada (array numpy)
+    # Hints that it expects a loaded image (numpy array)
     image_param_hints = ['hologram', 'image', 'img', 'array', 'inp', 'input', 'U', 'data', 'frame', 'matriz', 'matrix', 'amp', 'phase', 'amplitude']
-    # Pistas de que espera una ruta
+    # Hints that it expects a path
     path_param_hints = ['path', 'file', 'filename', 'folder', 'directory', 'archivo', 'ruta', 'dir', 'carpeta']
     
     first_param_lower = first_param.lower()
     
-    # Si el parámetro sugiere que es una ruta
+    # If the parameter suggests a path
     if any(hint in first_param_lower for hint in path_param_hints):
         return False
     
-    # Si el parámetro sugiere que es una imagen cargada
+    # If the parameter suggests a loaded image
     if any(hint in first_param_lower for hint in image_param_hints):
         return True
     
-    # Analizar el cuerpo de la función para ver cómo se usa el primer parámetro
+    # Analyze the function body to see how the first parameter is used
     func_body_pattern = rf"def {func_name}\(.*?\):(.*?)(?=def |\Z)"
     body_match = re.search(func_body_pattern, module_code, re.DOTALL)
     
     if body_match:
         func_body = body_match.group(1)
-        # Si el parámetro se usa en operaciones numpy, probablemente es una imagen
+        # If the parameter is used in numpy operations, it is probably an image
         numpy_ops = ['np.', 'np.abs', 'np.angle', 'np.real', 'np.imag', 'plt.', 'np.array', 'np.mean', 'np.std', '.size', '.shape', 'np.load', 'Image.open']
         for op in numpy_ops:
             if op in func_body and first_param in func_body:
                 return True
     
-    return True  # Por defecto asumir que espera una imagen cargada
+    return True  # By default, assume it expects a loaded image
 
 def convert_windows_path_to_wsl(windows_path):
-    """Convierte una ruta de Windows a una ruta de WSL"""
+    """Convert a Windows path to a WSL path"""
     if not windows_path:
         return windows_path
     
-    # Normalizar la ruta
+    # Normalize the path
     windows_path = windows_path.replace('\\', '/')
     
-    # Convertir rutas de unidad de Windows a WSL
+    # Convert Windows drive paths to WSL
     m = re.match(r'^([A-Za-z]):/(.*)', windows_path)
     if m:
         drive = m.group(1).lower()
@@ -220,11 +220,11 @@ def convert_windows_path_to_wsl(windows_path):
 
 def process_images_in_folder(folder_path: str, param_name: str, original_param_value: str,
                            func_call: str, module_code: str, repetitions: int, file_path: str) -> list:
-    """Procesa todas las imágenes en una carpeta y sus subcarpetas"""
+    """Process all images in a folder and its subfolders"""
     all_results = []
     image_extensions = ['.png', '.jpg', '.jpeg', '.tiff', '.tif', '.bmp', '.tiff', '.npy']
     
-    # Extraer el nombre de la función para verificar qué espera
+    # Extract the function name to check what it expects
     func_name_match = re.search(r'^(\w+)\(', func_call)
     if func_name_match:
         func_name = func_name_match.group(1)
@@ -232,26 +232,26 @@ def process_images_in_folder(folder_path: str, param_name: str, original_param_v
     else:
         expects_loaded_image = True
     
-    # Recursivamente buscar archivos en TODAS las subcarpetas
+    # Recursively search for files in ALL subfolders
     for root, dirs, files in os.walk(folder_path):
         for file in files:
             file_ext = os.path.splitext(file.lower())[1]
             if file_ext in image_extensions:
                 file_path_full = os.path.join(root, file)
-                # Normalizar la ruta para usar barras diagonales
+                # Normalize the path to use forward slashes
                 file_path_full = file_path_full.replace('\\', '/')
                 relative_path = os.path.relpath(file_path_full, folder_path).replace('\\', '/')
                 
                 file_results = []
                 for rep in range(repetitions):
                     if expects_loaded_image:
-                        # La función espera una imagen cargada - modificar la llamada
+                        # The function expects a loaded image - modify the call
                         file_func_call = func_call.replace(
                             f"{param_name}={original_param_value}", 
                             f"{param_name}=np.array(Image.open(r'{file_path_full}').convert('L'), dtype=np.float32)"
                         )
                     else:
-                        # La función espera una ruta - pasar la ruta directamente
+                        # The function expects a path - pass the path directly
                         file_func_call = func_call.replace(
                             f"{param_name}={original_param_value}", 
                             f"{param_name}=r'{file_path_full}'"
@@ -266,22 +266,22 @@ def process_images_in_folder(folder_path: str, param_name: str, original_param_v
 
 def process_subfolders(folder_path: str, param_name: str, original_param_value: str,
                      func_call: str, module_code: str, repetitions: int, file_path: str) -> list:
-    """Procesa todas las subcarpetas"""
+    """Process all subfolders"""
     all_results = []
     
-    # Obtener todas las subcarpetas
+    # Get all subfolders
     subfolders = [f for f in os.listdir(folder_path) 
                  if os.path.isdir(os.path.join(folder_path, f))]
     
     for folder in subfolders:
         subfolder_path = os.path.join(folder_path, folder)
-        # Normalizar la ruta para usar barras diagonales
+        # Normalize the path to use forward slashes
         subfolder_path = subfolder_path.replace('\\', '/')
         
         folder_results = []
         
         for rep in range(repetitions):
-            # Reemplazar el parámetro con la ruta de la subcarpeta (correctamente escapada)
+            # Replace the parameter with the subfolder path (properly escaped)
             folder_func_call = func_call.replace(
                 f"{param_name}={original_param_value}", 
                 f"{param_name}=r'{subfolder_path}'"
@@ -295,20 +295,20 @@ def process_subfolders(folder_path: str, param_name: str, original_param_value: 
     return all_results
 
 def execute_perf_measurement(module_code: str, func_call: str, file_path: str):
-    """Ejecuta la medición de performance replicando el código en un archivo temporal en /tmp de WSL"""
+    """Run the performance measurement by copying the code into a temporary file in WSL's /tmp"""
     file_dir = os.path.dirname(file_path) if file_path else os.getcwd()
     file_dir = file_dir.replace('\\', '/')
     file_dir_wsl = convert_windows_path_to_wsl(file_dir)
 
-    # Convertir la ruta de la imagen a WSL
+    # Convert the image path to WSL
     image_path_wsl = convert_windows_path_to_wsl(file_path) if file_path else ""
 
-    # NO convertir rutas aquí - ya se hizo en run_analysis
-    # Solo asegurarnos de que las rutas de Windows se conviertan a WSL
+    # Do NOT convert paths here - already done in run_analysis
+    # Just make sure Windows paths are converted to WSL
     modified_func_call = func_call
     
-    # Convertir cualquier ruta de Windows restante a formato WSL
-    # Esto es para rutas que no fueron convertidas a imágenes cargadas
+    # Convert any remaining Windows paths to WSL format
+    # This is for paths that were not converted to loaded images
     path_matches = re.findall(r'(\w+)=r\'([^\']+)\'', func_call)
     
     for param_name, path_value in path_matches:
@@ -330,7 +330,7 @@ def execute_perf_measurement(module_code: str, func_call: str, file_path: str):
         "if __name__ == '__main__':",
     ]
     
-    # Si hay una ruta de imagen, cargarla directamente y mostrar dimensiones
+    # If there is an image path, load it directly and print its dimensions
     if file_path and image_path_wsl:
         code_lines.extend([
             "    # Obtener dimensiones de la imagen",
@@ -343,7 +343,7 @@ def execute_perf_measurement(module_code: str, func_call: str, file_path: str):
             f"    result = {modified_func_call}"
         ])
     else:
-        # Si no hay ruta de imagen, ejecutar directamente
+        # If there is no image path, run directly
         code_lines.extend([
             f"    result = {modified_func_call}",
             "    print('IMAGE_DIMENSIONS: No image path provided')"
@@ -353,16 +353,16 @@ def execute_perf_measurement(module_code: str, func_call: str, file_path: str):
     return execute_perf_code(temp_code)
 
 def execute_perf_code(temp_code: str) -> str:
-    """Ejecuta un script ya construido bajo perf stat y devuelve su salida."""
-    # --- Guardar directamente en /tmp dentro de WSL ---
+    """Run an already-built script under perf stat and return its output."""
+    # --- Save directly to /tmp inside WSL ---
     wsl_tmp_path = f"/tmp/temp_perf_{os.getpid()}.py"
     
     subprocess.run(["wsl", "bash", "-c", f"cat > {shlex.quote(wsl_tmp_path)}"], 
                    input=temp_code, text=True, encoding='utf-8')
 
-    # --- Ejecutar con perf ---
+    # --- Run with perf ---
     if platform.system() == "Windows":
-        # Ya no necesitamos pasar argumentos porque la imagen se carga directamente
+        # No need to pass arguments anymore because the image is loaded directly
         bash_command = (
             f"cd /tmp && "
             f"perf stat -e cycles,instructions,cache-references,cache-misses python3 {shlex.quote(wsl_tmp_path)} 2>&1 | "
@@ -378,7 +378,7 @@ def execute_perf_code(temp_code: str) -> str:
 
     result = subprocess.run(cmd, capture_output=True, text=True)
 
-    # --- Borrar el archivo temporal en WSL ---
+    # --- Delete the temporary file in WSL ---
     if platform.system() == "Windows":
         subprocess.run(["wsl", "rm", "-f", wsl_tmp_path])
     else:
@@ -387,7 +387,7 @@ def execute_perf_code(temp_code: str) -> str:
     return (result.stdout or "") + "\n" + (result.stderr or "")
 
 def image_dims(path: str):
-    """(ancho, alto) de una imagen o .npy; None si no se puede leer."""
+    """(width, height) of an image or .npy; None if it cannot be read."""
     try:
         if path.lower().endswith('.npy'):
             shape = np.load(path, mmap_mode='r').shape
@@ -399,8 +399,8 @@ def image_dims(path: str):
 
 def remove_main_block(code: str) -> str:
     """
-    Elimina el bloque if __name__ == "__main__" del código,
-    pero mantiene todas las funciones y definiciones.
+    Remove the if __name__ == "__main__" block from the code,
+    but keep all functions and definitions.
     """
     lines = code.split('\n')
     processed_lines = []
@@ -408,30 +408,30 @@ def remove_main_block(code: str) -> str:
     main_indentation = 0
     
     for line in lines:
-        # Detectar el inicio del bloque main
+        # Detect the start of the main block
         if re.match(r'^\s*if\s+__name__\s*==\s*["\']__main__["\']\s*:', line):
             in_main_block = True
             main_indentation = len(line) - len(line.lstrip())
             continue
         
-        # Si estamos en el bloque main, verificar si hemos salido
+        # If we are in the main block, check whether we have left it
         if in_main_block:
             current_indentation = len(line) - len(line.lstrip())
-            # Si la indentación actual es menor o igual a la del bloque main, hemos salido
+            # If the current indentation is less than or equal to the main block's, we have left it
             if current_indentation <= main_indentation and line.strip() != '':
                 in_main_block = False
             else:
-                continue  # Saltar líneas dentro del bloque main
+                continue  # Skip lines inside the main block
         
-        # Si no estamos en el bloque main, agregar la línea
+        # If we are not in the main block, add the line
         if not in_main_block:
             processed_lines.append(line)
     
     return '\n'.join(processed_lines)
 
-# --- Nueva interfaz Tkinter ---
+# --- wxPython interface ---
 FOLDER_TOOLTIP = "Select the folder containing the benchmark images"
-# Alto minimo de la figura (px logicos); si no cabe, el panel muestra scroll vertical
+# Minimum figure height (logical px); if it does not fit, the panel shows a vertical scrollbar
 PLOT_MIN_HEIGHT = 500
 
 
@@ -460,16 +460,16 @@ class PerformanceAnalyzerApp(wx.Frame):
         self.function_args = {}
         self.function_flags = {}
 
-        # Variables para almacenar la figura actual y datos
+        # Variables to store the current figure and data
         self.current_figure = None
         self.current_fit_data = None
         self.current_txt_file = None
         self.plot_toolbar = None
 
-        # Inicializar lista para múltiples archivos
-        self.loaded_txt_files = []  # Lista para múltiples archivos
-        self.current_figures = {}   # Diccionario para figuras por archivo
-        self.current_fit_data = {}  # Diccionario para datos de ajuste
+        # Initialize list for multiple files
+        self.loaded_txt_files = []  # List for multiple files
+        self.current_figures = {}   # Dictionary of figures per file
+        self.current_fit_data = {}  # Dictionary for fit data
 
         self.CreateStatusBar()
         self.setup_menus()
@@ -501,11 +501,11 @@ class PerformanceAnalyzerApp(wx.Frame):
 
     def setup_ui(self):
         self.setup_toolbar()
-        # Pantalla dividida: análisis a la izquierda, visualización a la derecha
+        # Split screen: analysis on the left, visualization on the right
         self.main_splitter = wx.SplitterWindow(self, style=wx.SP_LIVE_UPDATE)
         self.main_splitter.SetMinimumPaneSize(self.FromDIP(380))
         self.main_splitter.SetSashGravity(0.3)
-        # Con el tamaño real desde el inicio, la posición pedida del divisor se respeta
+        # With the real size from the start, the requested sash position is respected
         self.main_splitter.SetSize(self.GetClientSize())
 
         self.analysis_panel = wx.Panel(self.main_splitter)
@@ -561,7 +561,7 @@ class PerformanceAnalyzerApp(wx.Frame):
         grid = wx.FlexGridSizer(cols=3, vgap=4, hgap=4)
         grid.AddGrowableCol(1)
 
-        # Selección de archivo Python
+        # Python file selection
         grid.Add(wx.StaticText(panel, label="Python File:"), 0, wx.ALIGN_CENTER_VERTICAL)
         self.file_ctrl = wx.TextCtrl(panel)
         grid.Add(self.file_ctrl, 1, wx.EXPAND)
@@ -569,7 +569,7 @@ class PerformanceAnalyzerApp(wx.Frame):
         browse_py.Bind(wx.EVT_BUTTON, self.browse_python_file)
         grid.Add(browse_py)
 
-        # Selección de función
+        # Function selection
         grid.Add(wx.StaticText(panel, label="Function:"), 0, wx.ALIGN_CENTER_VERTICAL)
         self.function_combo = wx.Choice(panel)
         self.function_combo.Bind(wx.EVT_CHOICE, self.on_function_selected)
@@ -578,7 +578,7 @@ class PerformanceAnalyzerApp(wx.Frame):
 
         outer.Add(grid, 0, wx.EXPAND | wx.ALL, 5)
 
-        # Frame para parámetros
+        # Frame for parameters
         param_box = wx.StaticBoxSizer(wx.VERTICAL, panel, "Function Parameters")
         self.param_panel = wx.Panel(param_box.GetStaticBox())
         self.param_grid = wx.FlexGridSizer(cols=4, vgap=2, hgap=4)
@@ -587,7 +587,7 @@ class PerformanceAnalyzerApp(wx.Frame):
         param_box.Add(self.param_panel, 1, wx.EXPAND | wx.ALL, 2)
         outer.Add(param_box, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 5)
 
-        # Archivo de salida
+        # Output file
         output_row = wx.BoxSizer(wx.HORIZONTAL)
         output_row.Add(wx.StaticText(panel, label="Output file:"), 0,
                        wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
@@ -598,7 +598,7 @@ class PerformanceAnalyzerApp(wx.Frame):
         output_row.Add(browse_out)
         outer.Add(output_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 5)
 
-        # Repeticiones y botón de ejecución en la misma fila
+        # Repetitions and run button on the same row
         run_row = wx.BoxSizer(wx.HORIZONTAL)
         run_row.Add(wx.StaticText(panel, label="Repetitions:"), 0,
                     wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, 4)
@@ -612,7 +612,7 @@ class PerformanceAnalyzerApp(wx.Frame):
         run_row.Add(self.run_button, 0, wx.ALIGN_CENTER_VERTICAL)
         outer.Add(run_row, 0, wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM, 5)
 
-        # Área de log
+        # Log area
         log_box = wx.StaticBoxSizer(wx.VERTICAL, panel, "Execution Log")
         self.log_text = wx.TextCtrl(log_box.GetStaticBox(),
                                     style=wx.TE_MULTILINE | wx.TE_READONLY | wx.HSCROLL)
@@ -622,21 +622,21 @@ class PerformanceAnalyzerApp(wx.Frame):
         panel.SetSizer(outer)
 
     def setup_visualization_panel(self):
-        """Configurar el panel de visualización de resultados"""
+        """Set up the results visualization panel"""
         panel = self.visualization_panel
         outer = wx.BoxSizer(wx.VERTICAL)
 
-        # Label para mostrar archivos cargados (una línea; lista completa en el tooltip)
+        # Label showing loaded files (one line; full list in the tooltip)
         self.file_label = wx.StaticText(panel, label="No files loaded",
                                         style=wx.ST_ELLIPSIZE_END | wx.ST_NO_AUTORESIZE)
         outer.Add(self.file_label, 0, wx.EXPAND | wx.ALL, 5)
 
-        # Splitter: gráficos arriba, log del visualizador abajo
+        # Splitter: plots on top, visualizer log below
         splitter = wx.SplitterWindow(panel, style=wx.SP_LIVE_UPDATE)
         splitter.SetMinimumPaneSize(self.FromDIP(60))
         splitter.SetSashGravity(0.8)
 
-        # Área del gráfico: figura con scroll vertical y barra de navegación fija debajo
+        # Plot area: vertically scrollable figure with a fixed navigation toolbar below
         self.plot_area = wx.Panel(splitter)
         plot_area_sizer = wx.BoxSizer(wx.VERTICAL)
         self.plot_panel = wx.ScrolledWindow(self.plot_area, style=wx.VSCROLL)
@@ -658,7 +658,7 @@ class PerformanceAnalyzerApp(wx.Frame):
 
         panel.SetSizer(outer)
 
-        # Inicializar estado de botones
+        # Initialize button state
         self.update_buttons_state()
 
     def browse_python_file(self, event=None):
@@ -678,7 +678,7 @@ class PerformanceAnalyzerApp(wx.Frame):
             spec.loader.exec_module(module)
             self.function_module = module
 
-            # Obtener todas las funciones del módulo
+            # Get all functions in the module
             functions = []
             for name, obj in inspect.getmembers(module):
                 if inspect.isfunction(obj) and obj.__module__ == module.__name__:
@@ -696,7 +696,7 @@ class PerformanceAnalyzerApp(wx.Frame):
         return self.function_combo.GetStringSelection()
 
     def is_function_param(self, param_name):
-        """True si el usuario marcó el parámetro como función (el parámetro de imágenes no tiene casilla)."""
+        """True if the user marked the parameter as a function (the images parameter has no checkbox)."""
         checkbox = self.function_flags.get(param_name)
         return bool(checkbox and checkbox.GetValue())
 
@@ -709,14 +709,14 @@ class PerformanceAnalyzerApp(wx.Frame):
             func = getattr(self.function_module, function_name)
             sig = inspect.signature(func)
 
-            # Limpiar panel de parámetros
+            # Clear the parameters panel
             self.param_grid.Clear(True)
 
             self.function_args = {}
             self.function_flags = {}
             panel = self.param_panel
 
-            # Header con el nuevo orden
+            # Header with the new order
             for header in ["Parameter", "Value", "", "Is it a function?"]:
                 label = wx.StaticText(panel, label=header)
                 font = label.GetFont()
@@ -724,14 +724,14 @@ class PerformanceAnalyzerApp(wx.Frame):
                 label.SetFont(font)
                 self.param_grid.Add(label, 0, wx.ALIGN_CENTER)
 
-            # Obtener lista de parámetros
+            # Get the parameter list
             params = list(sig.parameters.items())
 
             for i, (param_name, param) in enumerate(params):
-                # Columna 0: Nombre del parámetro
+                # Column 0: Parameter name
                 self.param_grid.Add(wx.StaticText(panel, label=param_name), 0, wx.ALIGN_CENTER_VERTICAL)
 
-                # Columna 1: Entrada de valor. El parámetro de imágenes solo se llena con el botón de carpeta.
+                # Column 1: Value input. The images parameter is only filled via the folder button.
                 default = str(param.default) if param.default != param.empty else ""
                 is_image_param = param_name.lower() in ['folder', 'path', 'directory', 'image_path'] or i == 0
                 style = wx.TE_READONLY if is_image_param else 0
@@ -739,7 +739,7 @@ class PerformanceAnalyzerApp(wx.Frame):
                 self.param_grid.Add(entry, 1, wx.EXPAND)
                 self.function_args[param_name] = entry
 
-                # Columna 2: Botón de explorar (solo para el parámetro de imágenes)
+                # Column 2: Browse button (only for the images parameter)
                 if is_image_param:
                     bitmap = wx.ArtProvider.GetBitmap(wx.ART_FOLDER_OPEN, wx.ART_BUTTON)
                     browse_btn = wx.BitmapButton(panel, bitmap=bitmap)
@@ -749,7 +749,7 @@ class PerformanceAnalyzerApp(wx.Frame):
                 else:
                     self.param_grid.Add((0, 0))
 
-                # Columna 3: Casilla de función; no aplica al parámetro de imágenes
+                # Column 3: Function checkbox; does not apply to the images parameter
                 if is_image_param:
                     self.param_grid.Add((0, 0))
                 else:
@@ -785,19 +785,19 @@ class PerformanceAnalyzerApp(wx.Frame):
             msg_error("Error", "Missing dependencies in WSL. Check the console.")
             return
             
-        # Construir llamada a la función
+        # Build the function call
         args_dict = {}
         for param_name, ctrl in self.function_args.items():
             value = ctrl.GetValue()
             
-            # Verificar si el usuario marcó este parámetro como función
+            # Check whether the user marked this parameter as a function
             is_function = self.is_function_param(param_name)
             
             if is_function:
-                # Es una función, usar el nombre directamente (sin comillas)
+                # It is a function, use the name directly (no quotes)
                 args_dict[param_name] = value
             else:
-                # Convertir a número/None si es posible
+                # Convert to number/None if possible
                 try:
                     if value.lower() == 'none':
                         value = None
@@ -806,38 +806,38 @@ class PerformanceAnalyzerApp(wx.Frame):
                     else:
                         value = int(value)
                 except (ValueError, AttributeError):
-                    pass  # Mantener como string
+                    pass  # Keep as string
                 args_dict[param_name] = value
         
-        # Construir string de llamada a función CORRECTAMENTE
+        # Build the function call string CORRECTLY
         func_call_parts = []
         for param_name, value in args_dict.items():
-            # Si está marcado como función, no usar comillas
+            # If marked as a function, do not use quotes
             if self.is_function_param(param_name):
-                func_call_parts.append(f"{param_name}={value}")  # Sin comillas
+                func_call_parts.append(f"{param_name}={value}")  # No quotes
             else:
-                func_call_parts.append(f"{param_name}={repr(value)}")  # Con comillas si es string
+                func_call_parts.append(f"{param_name}={repr(value)}")  # Quoted if it is a string
         
         original_func_call = f"{self.get_function_name()}("
         original_func_call += ", ".join(func_call_parts)
         original_func_call += ")"
         
-        # Mostrar en log para debugging
+        # Show in log for debugging
         self.log_message(f"Constructed call: {original_func_call}")
         
-        # Obtener el PRIMER parámetro (asumiendo que es el directorio)
+        # Get the FIRST parameter (assuming it is the directory)
         first_param_name = list(args_dict.keys())[0]
         first_param_value = args_dict[first_param_name]
         
-        # Verificar que el primer parámetro es un directorio válido
+        # Check that the first parameter is a valid directory
         if not isinstance(first_param_value, str) or not os.path.isdir(first_param_value):
             msg_error("Error", f"The first parameter '{first_param_name}' must be a valid directory.")
             return
         
-        # Normalizar la ruta
+        # Normalize the path
         first_param_value = first_param_value.replace('\\', '/')
         
-        # Obtener todas las subcarpetas del directorio
+        # Get all subfolders of the directory
         image_extensions = ['.png', '.jpg', '.jpeg', '.tiff', '.tif', '.bmp', '.npy']
         subfolders = [f for f in os.listdir(first_param_value)
                     if os.path.isdir(os.path.join(first_param_value, f))]
@@ -846,7 +846,7 @@ class PerformanceAnalyzerApp(wx.Frame):
             msg_error("Error", f"The directory '{first_param_value}' does not contain subfolders.")
             return
 
-        # Ordenar subcarpetas de menor a mayor tamaño de imagen
+        # Sort subfolders from smallest to largest image size
         folder_plan = []  # (folder, dims, images)
         for folder in subfolders:
             folder_path = os.path.join(first_param_value, folder).replace('\\', '/')
@@ -861,7 +861,7 @@ class PerformanceAnalyzerApp(wx.Frame):
         folder_plan.sort(key=lambda t: (t[1] is None, t[1][0] * t[1][1] if t[1] else 0, t[0]))
         subfolders = [t[0] for t in folder_plan]
         
-        # Leer el código del archivo Python una vez
+        # Read the Python file's code once
         try:
             with open(self.file_ctrl.GetValue(), 'r', encoding='utf-8') as f:
                 module_code = f.read()
@@ -881,7 +881,7 @@ class PerformanceAnalyzerApp(wx.Frame):
         n_folders = len(folder_plan)
 
         try:
-            # Linea base de librerias (una vez): L
+            # Library baseline (once): L
             self.log_message(f"Measuring libs baseline ({perf_protocol.LIBS_REPS} runs)...")
             libs_baseline_text = perf_protocol.measure_libs_baseline(
                 execute_perf_code, module_code,
@@ -889,7 +889,7 @@ class PerformanceAnalyzerApp(wx.Frame):
                 log=self.log_message,
             )
 
-            # Cabecera: el archivo se va completando a medida que hay resultados
+            # Header: the file is filled in as results become available
             with open(output_file, 'w', encoding='utf-8') as f:
                 f.write(f"Performance analysis - {self.get_function_name()}\n")
                 f.write("=" * 50 + "\n\n")
@@ -899,7 +899,7 @@ class PerformanceAnalyzerApp(wx.Frame):
                 f.write(libs_baseline_text)
                 f.write("\n")
 
-            # Recorrer cada subcarpeta, de menor a mayor tamaño de imagen
+            # Iterate over each subfolder, from smallest to largest image size
             for fi, (folder, dims, folder_images) in enumerate(folder_plan, 1):
                 dims_txt = f"{dims[0]}x{dims[1]}" if dims else "?"
                 if not folder_images:
@@ -920,7 +920,7 @@ class PerformanceAnalyzerApp(wx.Frame):
 
                     image_path_wsl = convert_windows_path_to_wsl(image_path)
 
-                    # Protocolo v2: LI / L1 / LK por imagen (ver perf_protocol.py)
+                    # Protocol v2: LI / L1 / LK per image (see perf_protocol.py)
                     image_expr = f"np.array(Image.open(r'{image_path_wsl}').convert('L'), dtype=np.float32)"
                     call_template = original_func_call.replace(
                         f"{first_param_name}={repr(args_dict[first_param_name])}",
@@ -933,7 +933,7 @@ class PerformanceAnalyzerApp(wx.Frame):
                         self.repetitions_ctrl.GetValue(), log=self.log_message,
                     )]
 
-                    # Guardar de inmediato el resultado de esta imagen
+                    # Immediately save the result for this image
                     with open(output_file, 'a', encoding='utf-8') as f:
                         f.write(f"--- IMAGE: {os.path.basename(image_path)} ---\n")
                         for i, result in enumerate(image_results, 1):
@@ -950,7 +950,7 @@ class PerformanceAnalyzerApp(wx.Frame):
                 with open(output_file, 'a', encoding='utf-8') as f:
                     f.write("\n")
 
-            # Resumen estadístico
+            # Statistical summary
             if total_items > 0:
                 with open(output_file, 'a', encoding='utf-8') as f:
                     f.write(f"=== SUMMARY  ===\n")
@@ -960,7 +960,7 @@ class PerformanceAnalyzerApp(wx.Frame):
 
             self.log_message(f"Analysis completed. Results saved in: {output_file}")
 
-            # Cargar el resultado en la visualización y graficarlo de una vez
+            # Load the result into the visualization and plot it right away
             if total_items > 0:
                 self.add_results_files([os.path.abspath(output_file)])
                 self.generate_plots()
@@ -972,7 +972,7 @@ class PerformanceAnalyzerApp(wx.Frame):
             msg_error("Error", f"Error during execution: {e}")
             
     def load_results_file(self, event=None):
-        """Cargar archivo de resultados a la lista"""
+        """Load results file into the list"""
         with wx.FileDialog(self, "Select results files",
                            wildcard="Text files (*.txt)|*.txt|All files (*.*)|*.*",
                            style=wx.FD_OPEN | wx.FD_MULTIPLE | wx.FD_FILE_MUST_EXIST) as dlg:
@@ -983,7 +983,7 @@ class PerformanceAnalyzerApp(wx.Frame):
         self.add_results_files(filepaths)
 
     def add_results_files(self, filepaths):
-        """Agregar archivos de resultados a la lista, sin repetir los ya cargados"""
+        """Add results files to the list, skipping those already loaded"""
         for filepath in filepaths:
             if filepath not in self.loaded_txt_files:
                 self.loaded_txt_files.append(filepath)
@@ -991,17 +991,17 @@ class PerformanceAnalyzerApp(wx.Frame):
 
         self.update_file_list_display()
 
-        # Habilitar botones que requieren archivos
+        # Enable buttons that require files
         self.update_buttons_state()
 
     def clear_loaded_files(self):
-        """Limpiar lista de archivos cargados"""
+        """Clear the list of loaded files"""
         if self.loaded_txt_files:
             file_list = ", ".join([os.path.basename(f) for f in self.loaded_txt_files])
             self.loaded_txt_files.clear()
             self.update_file_list_display()
 
-            # Limpiar también el área de gráficos
+            # Also clear the plot area
             self.clear_plot()
 
             self.current_fit_data = {}
@@ -1012,7 +1012,7 @@ class PerformanceAnalyzerApp(wx.Frame):
             self.viz_log_message("No files to clear")
 
     def update_file_list_display(self):
-        """Actualizar display de archivos cargados"""
+        """Update the loaded files display"""
         if self.loaded_txt_files:
             names = [os.path.basename(f) for f in self.loaded_txt_files]
             self.file_label.SetLabel(f"Files loaded: {len(names)} ({', '.join(names)})")
@@ -1024,22 +1024,22 @@ class PerformanceAnalyzerApp(wx.Frame):
         self.visualization_panel.Layout()
 
     def update_buttons_state(self):
-        """Actualizar estado de los botones según los archivos cargados"""
+        """Update button state based on the loaded files"""
         has_files = len(self.loaded_txt_files) > 0
 
-        # Botón de generar gráficos - solo habilitado si hay archivos
+        # Generate plots button - only enabled if there are files
         self.toolbar.EnableTool(self.generateToolId, has_files)
 
-        # Botón de descarga - solo habilitado si hay un gráfico actual
+        # Download button - only enabled if there is a current plot
         has_plot = hasattr(self, 'current_figure') and self.current_figure is not None
         self.toolbar.EnableTool(self.downloadToolId, has_plot)
 
-        # Botón de limpiar - siempre habilitado
+        # Clear button - always enabled
         self.toolbar.EnableTool(self.clearToolId, True)
         self.toolbar.Refresh()
 
     def clear_plot(self):
-        """Quitar la figura actual y su barra de navegación"""
+        """Remove the current figure and its navigation toolbar"""
         self.plot_sizer.Clear(True)
         if self.plot_toolbar is not None:
             self.plot_toolbar.Destroy()
@@ -1051,13 +1051,13 @@ class PerformanceAnalyzerApp(wx.Frame):
         self.update_buttons_state()
 
     def show_figure(self, fig):
-        """Mostrar una figura de matplotlib (con barra de navegación) en el panel de gráficos"""
+        """Show a matplotlib figure (with navigation toolbar) in the plot panel"""
         self.clear_plot()
         canvas = FigureCanvas(self.plot_panel, -1, fig)
         canvas.SetMinSize(self.FromDIP(wx.Size(200, PLOT_MIN_HEIGHT)))
         self.plot_sizer.Add(canvas, 1, wx.EXPAND)
 
-        # La barra queda fuera del área con scroll para que siempre esté visible
+        # The toolbar stays outside the scrolled area so it is always visible
         toolbar = NavigationToolbar(canvas)
         toolbar.Reparent(self.plot_area)
         toolbar.Realize()
@@ -1067,7 +1067,7 @@ class PerformanceAnalyzerApp(wx.Frame):
         self.plot_area.Layout()
         self.plot_panel.FitInside()
 
-        # El canvas captura la rueda del mouse: se reenvía como scroll del panel
+        # The canvas captures the mouse wheel: forward it as panel scrolling
         def on_wheel(event):
             notches = event.GetWheelRotation() / event.GetWheelDelta()
             if notches:
@@ -1076,29 +1076,29 @@ class PerformanceAnalyzerApp(wx.Frame):
                 self.plot_panel.Scroll(0, max(0, y))
         canvas.Bind(wx.EVT_MOUSEWHEEL, on_wheel)
 
-        # La figura siempre ocupa el espacio del panel: al cambiar el tamaño
-        # (ventana, divisores) se reacomodan ejes, leyendas y márgenes.
+        # The figure always fills the panel: when the size changes
+        # (window, splitters) axes, legends and margins are re-laid out.
         def refit(event):
-            event.Skip()  # el canvas ajusta el tamaño de la figura primero
+            event.Skip()  # the canvas resizes the figure first
             def relayout():
                 try:
                     fig.tight_layout()
                     fit_legends(fig)
                     canvas.draw_idle()
                 except Exception:
-                    pass  # panel demasiado chico: se reintenta en el próximo resize
+                    pass  # panel too small: retried on the next resize
             wx.CallAfter(relayout)
         canvas.Bind(wx.EVT_SIZE, refit)
 
         canvas.draw()
 
     def generate_plots(self):
-        """Analizar los archivos de resultados cargados con complexity_fit y graficar"""
+        """Analyze the loaded results files with complexity_fit and plot them"""
         if not self.loaded_txt_files:
             msg_error("Error", "You must load at least one results file first")
             return
 
-        shape_filter = ShapeFilter.NONE  # sin filtros: se usan todos los puntos
+        shape_filter = ShapeFilter.NONE  # no filters: all points are used
 
         try:
             self.clear_plot()
@@ -1142,13 +1142,13 @@ class PerformanceAnalyzerApp(wx.Frame):
             msg_error("Error", error_msg)
 
     def download_plot(self):
-        """Descargar la figura actual"""
+        """Download the current figure"""
         if self.current_figure is None:
             msg_warning("Warning", "No plot available to download.")
             return
 
         try:
-            # Sugerir nombre por defecto basado en el archivo TXT
+            # Suggest a default name based on the TXT file
             if self.current_txt_file:
                 default_name = os.path.splitext(self.current_txt_file)[0] + "_performance_plot.png"
             else:
@@ -1163,7 +1163,7 @@ class PerformanceAnalyzerApp(wx.Frame):
                     return
                 file_path = dlg.GetPath()
 
-            # Determinar formato basado en extensión
+            # Determine format based on extension
             format_map = {
                 '.png': 'png',
                 '.pdf': 'pdf',
@@ -1174,7 +1174,7 @@ class PerformanceAnalyzerApp(wx.Frame):
             ext = os.path.splitext(file_path)[1].lower()
             file_format = format_map.get(ext, 'png')
 
-            # Guardar con alta calidad
+            # Save at high quality
             self.current_figure.savefig(
                 file_path,
                 format=file_format,
@@ -1189,13 +1189,13 @@ class PerformanceAnalyzerApp(wx.Frame):
             msg_error("Error", f"Error saving plot: {str(e)}")
 
     def viz_log_message(self, message):
-        """Mensaje de log del panel de visualización"""
+        """Log message for the visualization panel"""
         self.viz_log_text.AppendText(message + "\n")
         self.SetStatusText(message.strip().splitlines()[-1][:120] if message.strip() else "")
         wx.SafeYield(None, True)
 
     def log_message(self, message):
-        """Mensaje de log del panel de análisis"""
+        """Log message for the analysis panel"""
         self.log_text.AppendText(message + "\n")
         self.SetStatusText(message.strip()[:120])
         wx.SafeYield(None, True)

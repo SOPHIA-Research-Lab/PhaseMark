@@ -1,34 +1,13 @@
-"""
-Algoritmos de compensacion de fase de Karina Ortega / Rene Restrepo (SOPHIA, EAFIT)
-adaptados para medirse desde Main.py.
-
-Fuentes (sensibilidad_slm/slm/algoritmos karina/):
-  - PCA_ChaoZuoPaper.m            PCA (Chao Zuo et al.), Restrepo & Ortega 2025
-  - phaseVariationOptimization.m  PVM, Shuo Liu et al., DOI 10.1364/OL.43.001870
-  - usage.m                       spatial_filter + generateZernikePolynomials
-
-Uso en Main.py: elegir este archivo, luego la funcion `PCA` o `PVM`. Los
-parametros son:
-    inp        holograma 2-D (el primer parametro lo llena Main con cada imagen)
-    wavelength micrometros (default 0.632)
-    dx, dy     pitch del pixel en micrometros (default 3.75)
-Cada funcion mide el pipeline completo, igual que CFS/vortexLegendre de
-pyDHM_methods.py:  recorte cuadrado -> filtro espacial -> onda de referencia
--> compensacion (PCA o PVM).  Devuelven el campo complejo / la fase compensada.
-
-Archivo autocontenido (Main pega el codigo en un script temporal): solo
-numpy y scipy.
-"""
 
 import numpy as np
 from scipy.optimize import minimize
 
 
 # ─────────────────────────────────────────────
-# Pre-compensacion comun (spatial_filter + onda de referencia)
+# Common pre-compensation (spatial_filter + reference wave)
 # ─────────────────────────────────────────────
 def square_crop(inp):
-    """Recorta columnas para dejar el holograma cuadrado (como el .m)."""
+    """Crop columns to make the hologram square (as in the .m)."""
     holo = np.asarray(inp, dtype=np.float64)
     if holo.ndim == 3:
         holo = holo[:, :, 0]
@@ -46,25 +25,25 @@ def square_crop(inp):
 
 def spatial_filter(holo, factor=3):
     """
-    Filtro espacial del orden +1 (usage.m / PCA_ChaoZuoPaper.m), vectorizado.
+    Spatial filter for the +1 order (usage.m / PCA_ChaoZuoPaper.m), vectorized.
 
-    Returns holo_filtered (complejo), fx_max, fy_max (1-based como MATLAB).
+    Returns holo_filtered (complex), fx_max, fy_max (1-based as in MATLAB).
     """
     N, M = holo.shape
     ft_holo = np.fft.fftshift(np.fft.fft2(np.fft.fftshift(holo)))
     ft_holo[:5, :5] = 0                                   # ft_holo(1:5,1:5)=0
 
-    # filtrar DC: mask1(N/2-20:N/2+20, M/2-20:M/2+20)=0  (1-based inclusivo)
+    # filter DC: mask1(N/2-20:N/2+20, M/2-20:M/2+20)=0  (1-based inclusive)
     ft_holo_I = ft_holo.copy()
     ft_holo_I[N // 2 - 21:N // 2 + 20, M // 2 - 21:M // 2 + 20] = 0
     ft_holo_I[0, 0] = 0                                   # mask1(1,1)=0
 
-    # buscar el maximo en la mitad izquierda
+    # find the maximum in the left half
     region = np.abs(ft_holo_I[:, :M // 2])
     iy, ix = np.unravel_index(np.argmax(region), region.shape)
     fy_max, fx_max = iy + 1, ix + 1                       # 1-based
 
-    # mascara circular alrededor del maximo
+    # circular mask around the maximum
     resc = np.sqrt((fx_max - N / 2) ** 2 + (fy_max - M / 2) ** 2) / factor
     r = np.arange(1, N + 1)[:, None]
     p = np.arange(1, M + 1)[None, :]
@@ -75,7 +54,7 @@ def spatial_filter(holo, factor=3):
 
 
 def reference_wave(M, N, wavelength, dxy, fx_max, fy_max):
-    """Onda de referencia que centra el orden +1 (usage.m)."""
+    """Reference wave that centers the +1 order (usage.m)."""
     k = 2 * np.pi / wavelength
     fx_0, fy_0 = M / 2, N / 2
     theta_x = np.arcsin((fx_0 - fx_max) * wavelength / (M * dxy))
@@ -97,23 +76,23 @@ def _precompensate(inp, wavelength, dx, dy):
 # ─────────────────────────────────────────────
 def pca_compensation(psi, limit=16):
     """
-    Compensacion por PCA. `limit` = semiancho del recorte central del espectro
-    (16 -> region de 32x32, 32 -> 64x64; en el .m: limit_mat = M/2 - limit).
+    PCA compensation. `limit` = half-width of the central spectrum crop
+    (16 -> 32x32 region, 32 -> 64x64; in the .m: limit_mat = M/2 - limit).
 
-    Pasos: FFT -> recorte -> IFFT (square) -> SVD, 1 componente -> fase ->
-    polyfit grado 2 en X y en Y (coordenadas 1-based) -> square*exp(-i*fase)
-    -> FFT -> relleno con ceros a MxN -> IFFT.
+    Steps: FFT -> crop -> IFFT (square) -> SVD, 1 component -> phase ->
+    degree-2 polyfit in X and in Y (1-based coordinates) -> square*exp(-i*phase)
+    -> FFT -> zero-pad to MxN -> IFFT.
     """
     M, N = psi.shape
     fft_field = np.fft.fftshift(np.fft.fft2(np.fft.ifftshift(psi)))
 
-    # MATLAB (1-based): limit_mat : end-limit_mat-1 con limit_mat = M/2 - limit
+    # MATLAB (1-based): limit_mat : end-limit_mat-1 with limit_mat = M/2 - limit
     half = int(max(1, min(limit, M // 2 - 1, N // 2 - 1)))
     r0, c0 = M // 2 - half - 1, N // 2 - half - 1
     fft_crop = fft_field[r0:r0 + 2 * half, c0:c0 + 2 * half]
     square = np.fft.ifftshift(np.fft.ifft2(np.fft.fftshift(fft_crop)))
 
-    # SVD: componente dominante (numComponentes = 1)
+    # SVD: dominant component (numComponentes = 1)
     U, s, Vh = np.linalg.svd(square, full_matrices=False)
     dominant_phase = np.angle(s[0] * np.outer(U[:, 0], Vh[0, :]))
 
@@ -134,7 +113,7 @@ def pca_compensation(psi, limit=16):
 
 
 def PCA(inp, wavelength=0.632, dx=3.75, dy=3.75, limit=16):
-    """Pipeline completo de PCA (Karina Ortega / Rene Restrepo)."""
+
     psi = _precompensate(inp, wavelength, dx, dy)
     return pca_compensation(psi, limit)
 
@@ -165,7 +144,7 @@ def total_variation_cost(a, phi_meas, zlist):
 
 
 def phase_variation_optimization(psi, zlist, a0=None, maxiter=300):
-    """Minimiza la variacion total (BFGS, equivalente a fminunc quasi-newton)."""
+    """Minimizes the total variation (BFGS, equivalent to fminunc quasi-newton)."""
     if a0 is None:
         a0 = np.zeros(len(zlist))
     phi_meas = np.angle(psi)
@@ -178,7 +157,7 @@ def phase_variation_optimization(psi, zlist, a0=None, maxiter=300):
 
 
 def PVM(inp, wavelength=0.632, dx=3.75, dy=3.75, n_zernike=6):
-    """Pipeline completo de PVM (Liu et al.), devuelve la fase corregida."""
+    """Full PVM pipeline (Liu et al.); returns the corrected phase."""
     psi = _precompensate(inp, wavelength, dx, dy)
     Ny, Nx = psi.shape
     zlist = generate_zernike_polynomials(Nx, Ny, n_zernike)

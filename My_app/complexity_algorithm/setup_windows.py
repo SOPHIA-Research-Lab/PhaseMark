@@ -1,12 +1,12 @@
-"""Instala WSL2 + Ubuntu + perf desde Windows, sin abrir la terminal de Linux.
+"""Installs WSL2 + Ubuntu + perf from Windows, without opening the Linux terminal.
 
-Uso (PowerShell o CMD de Windows, como ADMINISTRADOR la primera vez):
+Usage (Windows PowerShell or CMD, as ADMINISTRATOR the first time):
     python setup_windows.py [--distro Ubuntu] [--skip-update]
 
-Si WSL no estaba instalado, el script lo instala y pide reiniciar; despues del
-reinicio se vuelve a ejecutar el mismo comando y continua donde quedo.
-Los comandos dentro de Linux corren como root (`wsl -u root`), asi que no hace
-falta crear usuario ni escribir contrasenas.
+If WSL was not installed, the script installs it and asks for a reboot; after the
+reboot, run the same command again and it continues where it left off.
+Commands inside Linux run as root (`wsl -u root`), so there is no need
+to create a user or type passwords.
 """
 import argparse
 import ctypes
@@ -27,9 +27,9 @@ def is_admin():
 
 
 def wsl(args, **kw):
-    """Corre `wsl.exe` y devuelve (codigo, salida). wsl.exe emite UTF-16 en sus
-    mensajes propios (no en los de los programas de Linux), por eso se decodifica
-    aparte."""
+    """Runs `wsl.exe` and returns (code, output). wsl.exe emits UTF-16 in its
+    own messages (not in those of Linux programs), so it is decoded
+    separately."""
     res = subprocess.run(["wsl"] + args, capture_output=True, **kw)
     raw = res.stdout or b""
     text = raw.decode("utf-16-le", errors="ignore") if b"\x00" in raw else raw.decode("utf-8", errors="ignore")
@@ -58,7 +58,7 @@ def main():
     if not os.path.exists(SETUP_LINUX):
         sys.exit(f"No encuentro {SETUP_LINUX}")
 
-    # 1) WSL instalado?
+    # 1) Is WSL installed?
     step("Comprobando WSL")
     if not shutil.which("wsl"):
         sys.exit("wsl.exe no existe: se requiere Windows 10 2004+ o Windows 11.")
@@ -80,16 +80,16 @@ def main():
     distro = args.distro if args.distro in distros else distros[0]
     print(f"Distribucion: {distro}")
 
-    # 2) Inicializar la distro sin pedir usuario: se usa root.
+    # 2) Initialize the distro without asking for a user: root is used.
     step("Inicializando la distribucion (usuario root)")
     exe = distro.lower().replace(" ", "").replace("-", "") + ".exe"
     if shutil.which(exe):
-        subprocess.run([exe, "install", "--root"])  # si ya estaba lista, no hace nada
+        subprocess.run([exe, "install", "--root"])  # no-op if it was already set up
     code, _ = wsl(["-d", distro, "-u", "root", "--", "true"])
     if code != 0:
         sys.exit(f"No pude arrancar {distro}. Abrela una vez a mano y reintenta.")
 
-    # 3) Ejecutar setup.py dentro de Linux. wslpath convierte la ruta de Windows.
+    # 3) Run setup.py inside Linux. wslpath converts the Windows path.
     step("Compilando perf dentro de WSL (puede tardar 10-30 min)")
     code, linux_path = wsl(["-d", distro, "-u", "root", "--", "wslpath", "-a", SETUP_LINUX.replace("\\", "/")])
     if code != 0 or not linux_path:
@@ -100,7 +100,7 @@ def main():
     if subprocess.run(cmd).returncode != 0:
         sys.exit("setup.py fallo dentro de WSL. Log en /root/perf_setup.log (wsl -u root cat ~/perf_setup.log).")
 
-    # 4) Verificar
+    # 4) Verify
     step("Verificando")
     code, out = wsl(["-d", distro, "-u", "root", "--", "perf", "--version"])
     print(out if code == 0 else "perf no responde")

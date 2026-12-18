@@ -291,7 +291,7 @@ def spatialFilteringCF(field, height, width, filter_type="Circular", manual_coor
     # Hologram Fourier Transform
     ft = np.fft.fftshift(np.fft.fft2(field))
 
-    # Remueve el DC centrado correctamente
+    # Properly remove the centered DC term
     center_x, center_y = width // 2, height // 2
     ft[center_y - 20:center_y + 20, center_x - 20:center_x + 20] = 0
 
@@ -304,7 +304,7 @@ def spatialFilteringCF(field, height, width, filter_type="Circular", manual_coor
     peak_region = magnitude * mask
     fy_max, fx_max = np.unravel_index(np.argmax(peak_region), peak_region.shape)
 
-    # Calcula radio basado en distancia al centro
+    # Compute radius based on distance to the center
     d = np.hypot(fy_max - height / 2, fx_max - width / 2)
     radius = max(1, d / 3)
 

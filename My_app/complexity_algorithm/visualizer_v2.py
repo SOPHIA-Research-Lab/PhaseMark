@@ -1,4 +1,4 @@
-"""Analisis y graficado de archivos de resultados; lo usa el panel de visualizacion de Main.py."""
+"""Analysis and plotting of result files; used by the visualization panel in Main.py."""
 import os
 
 import numpy as np
@@ -16,24 +16,24 @@ from complexity_fit import (
 )
 
 METRICS = [("instr_reps", "Instructions"), ("time_reps", "Time")]
-LABEL_SEPARATOR = "   "  # entre el nombre del archivo y su funcion en la leyenda
+LABEL_SEPARATOR = "   "  # between the file name and its function in the legend
 LEGEND_FONTSIZE = 9
 
 
 # ============================================================
-#  Analisis
+#  Analysis
 # ============================================================
 
 def analyze_file(txt_file, shape_filter: ShapeFilter):
-    """Parsea un archivo de resultados y clasifica tiempo e instrucciones con
-    complexity_fit. Devuelve tambien los puntos agregados (mediana + MAD) que
-    ya filtro classify(), para poder graficarlos de forma consistente con el
-    veredicto.
+    """Parses a result file and classifies time and instructions with
+    complexity_fit. Also returns the aggregated points (median + MAD) that
+    classify() already filtered, so they can be plotted consistently with the
+    verdict.
 
-    Si el archivo no tiene el formato esperado, o lo tiene pero no contiene
-    mediciones (p.ej. perf no estaba instalado en la maquina que lo genero),
-    devuelve un resultado con 'parse_error' en vez de lanzar o de seguir con
-    una lista vacia en silencio."""
+    If the file does not have the expected format, or has it but contains no
+    measurements (e.g. perf was not installed on the machine that generated it),
+    returns a result with 'parse_error' instead of raising or silently
+    continuing with an empty list."""
     try:
         measurements = parse_performance_file(txt_file)
     except (PerfFileFormatError, PerfMeasurementsMissingError) as e:
@@ -59,7 +59,7 @@ def analyze_file(txt_file, shape_filter: ShapeFilter):
 
 
 def format_verdict_report(filename, metric_label, verdict) -> str:
-    """Texto del reporte de un veredicto, tal como se muestra en el log de la GUI."""
+    """Report text for a verdict, as shown in the GUI log."""
     lines = []
     lines.append(f"--- {filename} | {metric_label} ---")
     if verdict.model_name is not None:
@@ -122,7 +122,7 @@ def format_verdict_report(filename, metric_label, verdict) -> str:
 
 
 def _sig3(value) -> str:
-    """Numero con 3 cifras significativas, en notacion mathtext."""
+    """Number with 3 significant figures, in mathtext notation."""
     rounded = f"{value:.2e}"
     mantissa, exponent = rounded.split("e")
     exponent = int(exponent)
@@ -132,9 +132,9 @@ def _sig3(value) -> str:
 
 
 def fit_label(filename, model_name, a, b, r2, p=None) -> str:
-    """Entrada de la leyenda: archivo, orden de complejidad, funcion ajustada y
-    R2, p.ej. 'SHPC.txt   O(N) = 325 N + 1.73x10^4  (R2=0.9997)'."""
-    # (orden dentro de O(...), termino que multiplica a 'a')
+    """Legend entry: file, complexity order, fitted function and
+    R2, e.g. 'SHPC.txt   O(N) = 325 N + 1.73x10^4  (R2=0.9997)'."""
+    # (order inside O(...), term that multiplies 'a')
     forms = {
         "O(1)": ("1", ""),
         "O(sqrt N)": (r"\sqrt{N}", r"\sqrt{N}"),
@@ -161,9 +161,9 @@ def fit_label(filename, model_name, a, b, r2, p=None) -> str:
 
 
 def fit_legends(fig):
-    """Evita que las leyendas se salgan de su eje: si una entrada no cabe en una
-    linea, la funcion pasa debajo del nombre del archivo y, si aun asi no cabe,
-    se reduce la letra. Se llama cada vez que cambia el tamaño de la figura."""
+    """Keeps legends from overflowing their axes: if an entry does not fit on one
+    line, the function moves below the file name and, if it still does not fit,
+    the font is shrunk. Called every time the figure size changes."""
     renderer = fig.canvas.get_renderer()
     for ax in fig.axes:
         legend = ax.get_legend()
@@ -189,10 +189,10 @@ def fit_legends(fig):
 
 
 def create_plots(analysis_results):
-    """Genera figura con 2 subplots: instrucciones y tiempo. Cada archivo tiene
-    una sola entrada en la leyenda (puntos + curva) con su funcion ajustada.
-    Linea discontinua: ajuste validado; punteada: el veredicto se abstuvo y se
-    muestra el ajuste de menor BIC (el motivo queda en el log)."""
+    """Builds a figure with 2 subplots: instructions and time. Each file has
+    a single legend entry (points + curve) with its fitted function.
+    Dashed line: validated fit; dotted: the verdict abstained and the
+    lowest-BIC fit is shown (the reason is in the log)."""
     fig = Figure(figsize=(6, 5))
     axes = fig.subplots(2, 1)
     axes_by_metric = {"instr_reps": axes[0], "time_reps": axes[1]}
@@ -252,7 +252,7 @@ def create_plots(analysis_results):
         if handles:
             legend = axes_by_metric[field_name].legend(
                 handles, labels, fontsize=LEGEND_FONTSIZE, loc='upper left')
-            legend.set_in_layout(False)  # su ancho no debe encoger los ejes
+            legend.set_in_layout(False)  # its width must not shrink the axes
 
     fig.tight_layout()
     return fig

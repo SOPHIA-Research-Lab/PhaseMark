@@ -556,7 +556,7 @@ def test_fft2d_time_abstains_but_instructions_classify_nlogn():
 
 
 # ---------------------------------------------------------------------------
-# Protocolo v2 (bloques LI / L1 / LK): coste por llamada = (LK - L1) / (K - 1)
+# Protocol v2 (LI / L1 / LK blocks): cost per call = (LK - L1) / (K - 1)
 # ---------------------------------------------------------------------------
 
 def _perf_block(label, k, rep, instr, seconds, dims="64x64"):
@@ -571,8 +571,8 @@ def _perf_block(label, k, rep, instr, seconds, dims="64x64"):
 
 
 def _v2_file(path, folders):
-    """folders: {nombre: (K, instr_base, instr_por_llamada)}: instr_base es el
-    arranque + carga; cada repeticion agrega +-1000 de ruido determinista."""
+    """folders: {name: (K, instr_base, instr_per_call)}: instr_base is
+    startup + loading; each repetition adds +-1000 of deterministic noise."""
     with open(path, "w", encoding="utf-8") as f:
         f.write("Performance analysis - test\n\n--- BASELINE L ---\n")
         f.write(_perf_block("L", 0, 1, 500_000_000, 0.2))
@@ -589,8 +589,8 @@ def test_v2_cold_estimator_is_l1_minus_li(tmp_path):
     p = tmp_path / "v2_cold.txt"
     _v2_file(p, {"64x64": (5, 600_000_000, 2_000_000)})
     m = parse_performance_file(str(p))[0]
-    # arranque y carga (LI) se restan; queda la 1a llamada, sin importar K
-    # (el ruido +-1000 por repeticion no se cancela porque LI se resta por mediana)
+    # startup and loading (LI) are subtracted; the 1st call remains, regardless of K
+    # (the +-1000 noise per repetition does not cancel because LI is subtracted as a median)
     assert m.instr_reps == pytest.approx([2_000_000] * 3, abs=1500)
 
 
@@ -601,7 +601,7 @@ def test_v2_parser_recovers_per_call_cost_and_ignores_startup(tmp_path):
     assert len(ms) == 1
     m = ms[0]
     assert (m.width, m.height, m.n_pixels) == (64, 64, 4096)
-    # el arranque (6e8) y la carga no aparecen; queda exactamente una llamada
+    # startup (6e8) and loading do not appear; exactly one call remains
     assert m.instr_reps == pytest.approx([2_000_000] * 3)
     assert m.time_reps == pytest.approx([0.01] * 3)
 
@@ -611,19 +611,19 @@ def test_v2_parser_drops_nonpositive_differences_instead_of_clamping(tmp_path):
     with open(p, "w", encoding="utf-8") as f:
         f.write("=== FOLDER: 64x64 ===\n--- IMAGE: a.png ---\n  [PROTOCOL v2] K=4 reps=1\n")
         f.write(_perf_block("L1", 1, 1, 1_000_000_000, 0.50))
-        f.write(_perf_block("LK", 4, 1, 1_010_000_000, 0.45))  # tiempo: LK < L1
+        f.write(_perf_block("LK", 4, 1, 1_010_000_000, 0.45))  # time: LK < L1
     m = parse_performance_file(str(p), estimator="warm")[0]
     assert m.instr_reps == pytest.approx([10_000_000 / 3])
-    assert m.time_reps == []  # ruido de tiempo: se descarta, no se fuerza
+    assert m.time_reps == []  # time noise: dropped, not clamped
 
 
 def test_v2_classify_uses_corrected_values_to_find_exponent(tmp_path):
-    # costo por llamada ~ N**1.5 (como process_nm2), con base enorme: sin la
-    # correccion el arranque de 5e8 dominaria todos los puntos.
+    # cost per call ~ N**1.5 (like process_nm2), with a huge base: without the
+    # correction the 5e8 startup would dominate every point.
     p = tmp_path / "v2_law.txt"
     sides = [128, 192, 256, 384, 512, 768, 1024, 1536, 2048]
-    # ruido determinista del +-2%: un ajuste exacto da BIC=-inf y select_best lo
-    # descarta por isfinite (no ocurre con mediciones reales)
+    # deterministic +-2% noise: an exact fit gives BIC=-inf and select_best
+    # discards it via isfinite (does not happen with real measurements)
     folders = {f"{s}x{s}": (3, 500_000_000, int(0.5 * (s * s) ** 1.5 * (1 + 0.02 * np.sin(s))))
                for s in sides}
     _v2_file(p, folders)
@@ -634,6 +634,6 @@ def test_v2_classify_uses_corrected_values_to_find_exponent(tmp_path):
 
 
 def test_legacy_format_still_parses_unchanged():
-    # el formato sin marcador [PROTOCOL v2] sigue por el camino de siempre
+    # the format without the [PROTOCOL v2] marker still takes the usual path
     ms = parse_performance_file(_data("performance_fft2d.txt"))
     assert len(ms) > 0 and all(m.instr_reps for m in ms)

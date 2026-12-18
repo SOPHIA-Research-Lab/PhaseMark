@@ -64,12 +64,12 @@ class PerfMeasurementsMissingError(Exception):
 
 
 # ------------------------------------------------------------
-#  Protocolo v2: medicion por diferencia dentro del proceso
+#  Protocol v2: measurement by difference within the process
 #
-#  Por imagen se miden bloques con perf: LI (libs + carga de la imagen, sin
-#  llamar a la funcion), L1 (LI + 1 llamada) y LK (LI + K llamadas, K >= 2).
-#  El coste de UNA llamada en regimen (sin arranque, sin carga de la imagen ni
-#  la init de la primera llamada) es (LK - L1) / (K - 1).
+#  For each image, perf measures blocks: LI (libs + image loading, without
+#  calling the function), L1 (LI + 1 call) and LK (LI + K calls, K >= 2).
+#  The steady-state cost of ONE call (no startup, no image loading, no
+#  first-call init) is (LK - L1) / (K - 1).
 # ------------------------------------------------------------
 
 PROTOCOL_MARK = "[PROTOCOL v2]"
@@ -581,7 +581,7 @@ def fit_model(x_raw, y_raw, model: dict) -> ModelFit:
             def g_func(gg, a, b):
                 return a * gg + b
 
-            # b es el overhead (arranque/carga): nunca puede ser negativo
+            # b is the overhead (startup/loading): it can never be negative
             popt, pcov = curve_fit(g_func, g, y, p0=(a0, max(b0, 0.0)), sigma=y, maxfev=20000,
                                    bounds=([-np.inf, 0.0], [np.inf, np.inf]))
             a_n, b_n = popt
@@ -617,7 +617,7 @@ def fit_model(x_raw, y_raw, model: dict) -> ModelFit:
 
 
 def _format_equation(name, a, b, p_exp) -> str:
-    """Ecuacion ajustada, con 3 cifras significativas en cada numero."""
+    """Fitted equation, with 3 significant figures in each number."""
     if name == "O(1)":
         return f"y = ({a:.3g})"
     terms = {
@@ -856,8 +856,8 @@ def signal_to_overhead_ratios(y, b) -> list:
     y = np.asarray(y, dtype=float)
     if b == 0:
         return [np.inf if v > 0 else 0.0 for v in y]
-    # abs: se asume que el coste siempre crece con N, asi que un b ajustado
-    # negativo no debe invertir el signo de la razon.
+    # abs: cost is assumed to always grow with N, so a negative fitted b
+    # must not flip the sign of the ratio.
     return [float(abs((v - b) / b)) for v in y]
 
 

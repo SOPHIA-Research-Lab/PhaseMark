@@ -1,18 +1,18 @@
-"""Protocolo v2 de medicion con perf: aisla el coste de UNA llamada.
+"""Protocol v2 for measuring with perf: isolates the cost of ONE call.
 
-Cada bloque es un proceso nuevo (la memoria del proceso se libera sola):
+Each block is a fresh process (the process memory is freed on its own):
 
-    L   libs + modulo, sin imagen ni llamada       (una vez por corrida)
-    LI  L + carga de la imagen, sin llamada        (R veces por imagen)
-    L1  LI + 1 llamada a la funcion                (R veces por imagen)
-    LK  LI + K llamadas en bucle, K >= 2           (R veces por imagen)
+    L   libs + module, no image and no call        (once per run)
+    LI  L + image loading, no call                 (R times per image)
+    L1  LI + 1 call to the function                (R times per image)
+    LK  LI + K calls in a loop, K >= 2             (R times per image)
 
-Coste de una llamada en regimen = (LK - L1) / (K - 1); lo lee complexity_fit
-(correct_warm). LI - L es el coste de cargar la imagen y L1 - LI el de la
-primera llamada en frio; ambos quedan en los bloques crudos del .txt.
+Steady-state cost of one call = (LK - L1) / (K - 1); complexity_fit reads it
+(correct_warm). LI - L is the image-loading cost and L1 - LI the cost of the
+first, cold call; both remain in the raw blocks of the .txt.
 
-K es adaptativo: se estima el tiempo de una llamada con la primera pareja
-LI/L1 y se elige K para que el bucle dure ~K_TARGET_SECONDS, acotado a
+K is adaptive: the time of one call is estimated from the first LI/L1 pair
+and K is chosen so the loop lasts ~K_TARGET_SECONDS, clamped to
 [K_MIN, K_MAX].
 """
 
@@ -29,9 +29,9 @@ K_TARGET_SECONDS = 1.0
 def build_code(module_code: str, mode: str, file_dir_wsl: str,
                image_expr: str = "", image_path_wsl: str = "",
                call: str = "", k: int = 0) -> str:
-    """Script a medir. mode: 'L' (solo libs), 'LI' (+ imagen), 'LK' (+ k llamadas).
-    `call` es la llamada a la funcion con el argumento de imagen ya reemplazado
-    por la variable `_img`."""
+    """Script to measure. mode: 'L' (libs only), 'LI' (+ image), 'LK' (+ k calls).
+    `call` is the function call with the image argument already replaced
+    by the variable `_img`."""
     lines = [
         "# -*- coding: utf-8 -*-",
         "import sys, os",
@@ -65,7 +65,7 @@ def build_code(module_code: str, mode: str, file_dir_wsl: str,
 
 
 def parse_metrics(text: str) -> dict:
-    """{metric: value} de una salida de perf stat (vacio si perf/el script fallo)."""
+    """{metric: value} from a perf stat output (empty if perf/the script failed)."""
     out = {}
     for line in text.splitlines():
         for key in ('cycles', 'instructions', 'cache_refs', 'cache_misses', 'time'):
@@ -76,9 +76,9 @@ def parse_metrics(text: str) -> dict:
 
 
 def choose_k(t_call):
-    """K para que el bucle dure ~K_TARGET_SECONDS. t_call = tiempo estimado de
-    una llamada; si no se pudo estimar o es ruido (<= 0), la funcion es
-    demasiado rapida para medirla y se usa K_MAX."""
+    """K so the loop lasts ~K_TARGET_SECONDS. t_call = estimated time of
+    one call; if it could not be estimated or is noise (<= 0), the function is
+    too fast to measure and K_MAX is used."""
     if t_call is None or t_call <= 0:
         return K_MAX
     return max(K_MIN, min(K_MAX, math.ceil(K_TARGET_SECONDS / t_call)))
@@ -90,7 +90,7 @@ def _block(label: str, k: int, rep: int, output: str) -> str:
 
 def measure_libs_baseline(run_code, module_code: str, file_dir_wsl: str,
                           reps: int = LIBS_REPS, log=None) -> str:
-    """Bloques L (libs sin imagen). Se escribe una vez al inicio del archivo."""
+    """L blocks (libs without image). Written once at the start of the file."""
     code = build_code(module_code, "L", file_dir_wsl)
     parts = []
     for i in range(1, reps + 1):
@@ -103,8 +103,8 @@ def measure_libs_baseline(run_code, module_code: str, file_dir_wsl: str,
 def measure_image(run_code, module_code: str, file_dir_wsl: str,
                   image_path_wsl: str, image_expr: str, call: str,
                   reps: int, log=None) -> str:
-    """Bloques LI/L1/LK de una imagen, intercalados por repeticion.
-    run_code(script) -> salida de perf. Devuelve el texto listo para escribir."""
+    """LI/L1/LK blocks of one image, interleaved per repetition.
+    run_code(script) -> perf output. Returns the text ready to be written."""
     code_li = build_code(module_code, "LI", file_dir_wsl, image_expr, image_path_wsl)
     code_l1 = build_code(module_code, "LK", file_dir_wsl, image_expr, image_path_wsl, call, 1)
 

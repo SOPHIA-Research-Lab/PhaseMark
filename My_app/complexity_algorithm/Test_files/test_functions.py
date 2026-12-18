@@ -3,8 +3,8 @@ import numpy as np
 
 def process_nm(hologram):
     """
-    O(N*M) — lineal en total de pixeles.
-    Operaciones elemento a elemento.
+    O(N*M) — linear in the total number of pixels.
+    Element-wise operations.
     """
     img = hologram.astype(np.float64)
     result = np.sin(img) + np.cos(img)
@@ -16,7 +16,7 @@ def process_nm(hologram):
 
 def process_nm_logn(hologram):
     """
-    O(N*M * log(N*M)) — FFT 2D + autocorrelacion + cepstrum.
+    O(N*M * log(N*M)) — 2D FFT + autocorrelation + cepstrum.
     """
     img = hologram.astype(np.float64)
     F = np.fft.fft2(img)
@@ -29,8 +29,8 @@ def process_nm_logn(hologram):
 
 def process_nm2(hologram):
     """
-    O(N * M^2) — Matriz de Gram (M x M) via producto img.T @ img.
-    Para imagenes cuadradas (N=M), equivale a O(N^3) = O(P^1.5).
+    O(N * M^2) — Gram matrix (M x M) via the product img.T @ img.
+    For square images (N=M), equivalent to O(N^3) = O(P^1.5).
     """
     img = hologram.astype(np.float64)
     gram = img.T @ img
@@ -40,9 +40,9 @@ def process_nm2(hologram):
 
 def process_nm3(hologram):
     """
-    O(N * M^3) — Para cada fila, multiplica la Gram matrix (M x M)
-    con el outer product de la fila. N iteraciones de matmul M x M.
-    Para imagenes cuadradas (N=M), equivale a O(N^4) = O(P^2).
+    O(N * M^3) — For each row, multiplies the Gram matrix (M x M)
+    by the outer product of the row. N iterations of M x M matmul.
+    For square images (N=M), equivalent to O(N^4) = O(P^2).
     """
     img = hologram.astype(np.float64)
     N, M = img.shape
